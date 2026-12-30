@@ -312,7 +312,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="CSV target list — uses the column named host/subdomain "
                          "when the first row is a header, else the first column")
     ap.add_argument("--metrics", metavar="FILE",
-                    help="write Prometheus text text (exposure counts, "
+                    help="write Prometheus text (exposure counts, "
                          "edges, errors, and regressions with --baseline) for a "
                          "textfile collector — dashboard and alert on exposure "
                          "over time")

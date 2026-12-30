@@ -5,10 +5,10 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
-## [0.7.0] — unreleased
+## [0.7.0] — 2026-12-30
 
 ### Added
-- **Metrics export** (`--metrics FILE`): Prometheus text text — hosts by
+- **Metrics export** (`--metrics FILE`): Prometheus text — hosts by
   exposure state, hosts by edge vendor, errors, mTLS, inconsistent and
   origin-candidate counts, and `w4f_regressions_total` when `--baseline` is
   given. For a node_exporter textfile collector, to dashboard and alert on
