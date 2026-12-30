@@ -65,6 +65,7 @@ POSITIVE = [
     ("fly-io", H("via", "2 fly.io, 2 fly.io")),
     ("fly-io", C("example.fly.dev")),
     ("fly-io", IP("66.241.124.10")),
+    ("fly-io", IP("2a09:8280:1::1:2654")),   # Fly serves its edge over IPv6
     ("fly-io", {"ptr": ["ip-192-0-2-10.customer.flyio.net"]}),
     ("framer", C("example.framer.app")),
     ("kinsta", C("example.kinsta.cloud")),

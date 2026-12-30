@@ -5,6 +5,15 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.9.1] — unreleased
+
+### Fixed
+- Added Fly.io's published IPv6 edge block (`2a09:8280::/29`, registered to
+  Fly.io), so a Fly host reached over IPv6 is recognised on its netblock and
+  reported `PROTECTED` instead of `EDGE_UNVERIFIED`. (Vercel/Render/CDN77 serve
+  no IPv6 or publish no IPv6 list, so they are unchanged; Akamai publishes no
+  simple IP list and stays header/CNAME-based.)
+
 ## [0.9.0] — 2026-12-30
 
 ### Added
