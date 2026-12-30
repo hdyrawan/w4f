@@ -14,6 +14,11 @@ attribution. A verdict of "exposed" is only raised when the evidence is
 specific (the edge claim rests on a spoofable header AND the address is
 demonstrably a raw origin). Everything weaker is reported as UNVERIFIED,
 never as a false accusation.
+
+Known limitation: a hosting platform whose identity is only an HTTP header
+(e.g. a site on a PaaS that runs on a public cloud) can read as ORIGIN_EXPOSED
+when its address resolves into that cloud — treat such a result as a lead to
+confirm, like any other.
 """
 
 from __future__ import annotations
@@ -155,16 +160,36 @@ _SLD_MARKERS = frozenset((
     "gob", "govt", "gen", "sch", "nic", "res", "web", "biz", "info", "gouv",
 ))
 
+# Suffixes under which each name is a SEPARATE registrant or tenant, so they
+# must never become a shared group key — otherwise unrelated organisations
+# (different banks under India's bank.in registry, different tenants on a
+# hosting platform) would be called each other's "siblings". A curated set, not
+# a public-suffix list; it only needs the multi-tenant suffixes a marker rule
+# cannot infer. The structural rules above handle the generic ccTLD cases.
+_SHARED_SUFFIX = frozenset((
+    "bank.in", "ltd.uk", "plc.uk",
+    "s3.amazonaws.com", "herokuapp.com", "herokudns.com", "azurewebsites.net",
+    "azurefd.net", "cloudfront.net", "trafficmanager.net", "elb.amazonaws.com",
+    "github.io", "gitlab.io", "pages.dev", "workers.dev", "web.app",
+    "firebaseapp.com", "netlify.app", "vercel.app", "onrender.com",
+    "up.railway.app", "fly.dev", "myshopify.com", "wixsite.com", "webflow.io",
+    "pantheonsite.io", "wpengine.com", "cdn.hstgr.net",
+))
+
 
 def registrable_domain(host: str) -> str:
     """Best-effort registrable domain (example.co.uk, not www.example.co.uk).
 
-    Falls toward keeping hosts separate: a bare public suffix never becomes a
-    group key, so unrelated orgs under gov.br / edu.sg are not merged.
+    Falls toward keeping hosts separate: a bare public suffix, or a multi-tenant
+    suffix in ``_SHARED_SUFFIX``, never becomes a group key — so unrelated orgs
+    under gov.br / edu.sg / bank.in / a hosting platform are not merged.
     """
     labels = (host or "").lower().strip(".").split(".")
     if len(labels) < 2:
         return host or ""
+    for n in range(2, min(len(labels), 4) + 1):
+        if ".".join(labels[-n:]) in _SHARED_SUFFIX:
+            return host or ""        # each host is its own group; never a sibling
     if len(labels) >= 3 and labels[-2] in _SLD_MARKERS:
         return ".".join(labels[-3:])
     return ".".join(labels[-2:])

@@ -104,3 +104,14 @@ def test_origin_ptr_matches_suffix_not_substring():
                   ptr=["x.myhome.plaza.com"]) == EXP.EDGE_UNVERIFIED
     assert _state(headers=CF_HDRS, ips=["203.0.113.9"],
                   ptr=["mail.home.pl"]) == EXP.ORIGIN_EXPOSED
+
+
+def test_registry_and_multitenant_suffixes_are_never_siblings():
+    # India's bank.in registry: each bank is a separate registrant
+    a = _host(headers=CF_HDRS, ips=[CF_IP]); a["host"] = "bank-a.bank.in"
+    b = _host(headers={"server": "nginx"}, ips=["203.0.113.9"]); b["host"] = "bank-b.bank.in"
+    EXP.annotate([a, b])
+    assert not b["exposure"].get("inconsistent")
+    # multi-tenant hosting suffixes too
+    for suffix in ("herokuapp.com", "s3.amazonaws.com", "netlify.app", "myshopify.com"):
+        assert EXP.registrable_domain(f"x.{suffix}") != EXP.registrable_domain(f"y.{suffix}")
