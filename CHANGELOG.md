@@ -16,7 +16,7 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
-## [0.11.0] — unreleased
+## [0.11.0] — 2026-12-30
 
 ### Added
 - **`github` signature** — GitHub's own serving platform (github.com), which a
