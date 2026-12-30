@@ -21,6 +21,8 @@ publish — see AGENTS.md).
 - Signature references are checked at startup. A `W4F_SIGNATURES` file is rejected
   if `product_of` or `runs_on` names an unknown vendor, or one that has a
   `product_of` or `runs_on` itself.
+- `--sort edge` lists hosts without a recognised edge last, including those where
+  only a web server was found.
 - `scripts/check_ranges.py` reports drift from the published lists.
 
 ### Fixed

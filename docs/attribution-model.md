@@ -84,7 +84,7 @@ loses the decision the reader has to make.
 |---|---|
 | `ATTRIBUTED` | one candidate is best-evidenced; the vendor is named |
 | `AMBIGUOUS` | two or more **edge** candidates within 8 points, both ≥ 30 (a platform counts with its network's score, see 5 below) — reported side by side instead of silently picking the higher |
-| `UNKNOWN` | scanned, nothing matched. A real finding: the observations are the lead for the next signature |
+| `UNKNOWN` | scanned, and nothing matched, or only weak matches too close to separate. A real finding: the observations are the lead for the next signature |
 | `INTERCEPTED` | something on the **scanner's** path re-signed the connection. Never carries a vendor attribution |
 | `ERROR` | the host could not be probed **and** no independent evidence survived |
 
