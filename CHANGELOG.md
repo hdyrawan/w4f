@@ -16,7 +16,7 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
-## [0.10.3] — unreleased
+## [0.10.3] — 2026-12-30
 
 ### Fixed
 - **Range-mismatch calibration no longer flags real BYOIP / partner-network
