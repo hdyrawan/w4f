@@ -16,6 +16,15 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.10.2] — unreleased
+
+### Changed
+- Surface the range-mismatch calibration in every output, not just the console:
+  a `CDN-UNVERIFIED` host now appears in the `--html` report (a summary card, a
+  findings-section tag, and the explanatory detail) and as a new
+  `w4f_header_mismatch` gauge in `--metrics`. Closes the gap where a potential
+  spoof/misconfiguration was only visible in the terminal view.
+
 ## [0.10.1] — 2026-12-30
 
 ### Changed

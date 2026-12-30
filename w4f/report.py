@@ -1520,6 +1520,11 @@ def metrics_doc(results: list[dict], regressions: int | None = None) -> str:
            "Hosts protected inconsistently from a sibling.", [([], inconsistent)])
     metric("w4f_origin_candidates",
            "SAN-derived raw-origin leads found (--origins).", [([], candidates)])
+    header_mismatch = sum(1 for r in results
+                          if (r.get("attribution") or {}).get("header_mismatch"))
+    metric("w4f_header_mismatch",
+           "Hosts whose CDN header is not confirmed by that CDN's ranges "
+           "(possible spoof or misconfiguration).", [([], header_mismatch)])
     if edges:
         metric("w4f_edge", "Hosts by detected edge vendor.",
                [([("vendor", v)], c) for v, c in sorted(edges.items())])
@@ -1578,6 +1583,8 @@ def html_doc(results: list[dict], elapsed: float | None = None,
     inconsistent = sum(1 for r in results if (r.get("exposure") or {}).get("inconsistent"))
     mismatch = sum(1 for r in results if r.get("cert_mismatch"))
     origin_c = sum(len((r.get("exposure") or {}).get("origin_candidates") or []) for r in results)
+    hdr_unver = sum(1 for r in results
+                    if (r.get("attribution") or {}).get("header_mismatch"))
 
     def card(label, value, cls=""):
         return f'<div class="card {cls}"><div class="n">{value}</div><div class="l">{esc(label)}</div></div>'
@@ -1589,6 +1596,7 @@ def html_doc(results: list[dict], elapsed: float | None = None,
         card("inconsistent", inconsistent, "warn" if inconsistent else ""),
         card("cert mismatch", mismatch, "crit" if mismatch else ""),
         card("origin leads", origin_c, "crit" if origin_c else ""),
+        card("cdn unverified", hdr_unver, "warn" if hdr_unver else ""),
         card("errors", errors, "warn" if errors else ""),
     ])
 
@@ -1637,7 +1645,8 @@ def _risk_sort_key(r: dict):
     if r.get("cert_mismatch") or exp.get("exposure") == "ORIGIN_EXPOSED" \
             or exp.get("origin_candidates"):
         score = 0
-    elif exp.get("inconsistent") or r.get("block") or r.get("interception"):
+    elif (exp.get("inconsistent") or r.get("block") or r.get("interception")
+          or _attribution(r).get("header_mismatch")):
         score = 1
     elif r.get("error") or (r.get("tls") or {}).get("mtls"):
         score = 2
@@ -1664,6 +1673,8 @@ def _finding_tags(r: dict) -> str:
         out.append('<span class="tag crit">BLOCK ' + _html.escape(str((r["block"] or {}).get("vendor", ""))) + '</span>')
     if r.get("interception"):
         out.append('<span class="tag crit">INTERCEPTED</span>')
+    if _attribution(r).get("header_mismatch"):
+        out.append('<span class="tag warn">CDN-UNVERIFIED</span>')
     if r.get("error"):
         out.append('<span class="tag warn">ERROR</span>')
     return "".join(out)
@@ -1681,6 +1692,11 @@ def _finding_detail(r: dict) -> str:
         return f"SAN sibling {c.get('name')} -> {', '.join(c.get('ips') or [])}"
     if exp.get("inconsistent"):
         return "a sibling is protected: " + ", ".join(exp.get("protected_siblings") or [])
+    hm = _attribution(r).get("header_mismatch")
+    if hm:
+        return (f"a header claims {hm}, but no IP is in {hm}'s published ranges "
+                f"— cannot confirm {hm}'s edge (set header, misconfiguration, "
+                f"or an uncommon edge IP such as BYOIP)")
     if r.get("error"):
         return str(r.get("error"))[:120]
     return ""

@@ -142,3 +142,18 @@ def test_cloudfront_range_mismatch():
     real = _probe(CF_FRONT_IP, {"server": "cloudfront", "x-amz-cf-id": "abc"})
     assert real["attribution"]["state"] == "ATTRIBUTED"
     assert real["attribution"]["vendor"] == "aws-cloudfront"
+
+
+def test_cdn_unverified_surfaces_in_html_and_metrics():
+    from w4f import report
+    bad = _probe(NOT_A_CDN_IP, {"server": "cloudflare"})
+    good = _probe(CF_IP, {"server": "cloudflare", "cf-ray": "x"})
+    html = report.html_doc([bad, good])
+    assert "Findings" in html and "CDN-UNVERIFIED" in html
+    assert "cdn unverified" in html                   # summary card
+    assert "cannot confirm cloudflare" in html        # finding detail
+    m = report.metrics_doc([bad, good])
+    assert "w4f_header_mismatch 1" in m                # one of the two
+    # a clean host alone emits the gauge at 0 and no finding tag
+    assert "w4f_header_mismatch 0" in report.metrics_doc([good])
+    assert "CDN-UNVERIFIED" not in report._finding_tags(good)
