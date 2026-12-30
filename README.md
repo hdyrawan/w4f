@@ -9,7 +9,7 @@ the evidence for each answer.
 
 By default it is passive: DNS lookups, a TLS handshake, and an ordinary GET. It
 compares what comes back (IP ranges, certificate, CNAME, PTR, headers, cookies)
-with signatures for 102 products. When the evidence is thin or contradictory it
+with signatures for 121 products. When the evidence is thin or contradictory it
 reports `UNKNOWN` or `AMBIGUOUS` instead of picking a name.
 
 ```console
@@ -19,7 +19,7 @@ www.example.com:443   cloudflare  HIGH 82  net+cert+cname+http  1.3 h2  Cloudfla
 shop.example.net:443  AMBIGUOUS    MED 42  cname+ptr+http       1.3 h2  Amazon 60d          200
 edge.example.io:443   unknown           -  -                    1.3 h2  Let's Encrypt 40d   200
 cdn.example.net:443   akamai       LOW 20  cname                -       -                     -  ERR connect failed: timed out
-api.example.org:443   nginx         LOW 7  http                 1.3 h2  Let's Encrypt 30d   200
+api.example.org:443   unknown (nginx)   -  http                 1.3 h2  Let's Encrypt 30d   200
 
 shop.example.net:443
   EDGE    AMBIGUOUS
@@ -122,8 +122,7 @@ and gRPC support. All three are off by default.
 - An unrecognised edge is not proof that a host is unprotected. A passive scan
   can't rule out a WAF.
 - Coverage is uneven. Large CDNs are matched on several kinds of evidence, while
-  about half of the signatures use only one. IP ranges are included for seven
-  products.
+  many smaller ones have only one. IP ranges are included for 24 products.
 - Vendors change their headers and ranges. If a result looks wrong, compare it
   with the `-v` output and please open an issue.
 - Certificates are read but not trusted, so expired and self-signed ones still

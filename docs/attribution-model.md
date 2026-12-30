@@ -60,7 +60,7 @@ interpretation, stored on the result as `attribution`:
 | `deployment` | `cloud` / `on-prem` / `origin`, when the vendor declares one |
 | `alternatives` | competing **edge** candidates, weaker than the primary |
 | `layers` | candidates *underneath* the edge (origin stacks) — the stack, not rivals |
-| `related` | add-on products of the named edge that also matched, such as `cloudflare-waf` under `cloudflare` |
+| `related` | matches that are part of the named edge: its add-ons (`cloudflare-waf` under `cloudflare`) or the network it runs on (`aws-global-accelerator` under `netlify`) |
 | `candidates` | on `AMBIGUOUS`, the candidates that could not be separated |
 | `evidence` | the primary's evidence, grouped by category |
 | `observations` | on `UNKNOWN` / `INTERCEPTED`, the raw facts |
@@ -108,6 +108,7 @@ Precedence is deliberate:
 4. **An add-on is not a rival of its parent.** Signatures can declare
    `product_of`. When both match, the parent is the edge and the add-on goes
    in `related`. An add-on that matches alone is treated like any other edge.
+   `runs_on` is the reverse: the platform is the edge, its network is related.
 
 ## Output
 
@@ -122,7 +123,7 @@ TLS, SPKI).
 - `EVIDENCE` — one category heading (`Network`, `Certificate`, `CNAME`,
   `PTR`, `HTTP`, `Cookie`) and one observation per line beneath it
 - `LAYER` — the stack the edge fronts, drawn as a stack
-- `RELATED` — add-on products of the named edge
+- `RELATED` — add-ons of the named edge, or the network it runs on
 - `ALTERNATIVES` — competing **edge** candidates only
 
 Scores appear as one number per candidate — never as the arithmetic that

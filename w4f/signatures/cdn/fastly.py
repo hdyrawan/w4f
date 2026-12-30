@@ -1,5 +1,6 @@
 """fastly — cdn vendor signature. See _template.py for the schema."""
 
+# nets: published at api.fastly.com/public-ip-list (2026-12-30).
 VENDOR = {'name': 'fastly', 'deployment': 'cloud',
  'headers': {'server': 'fastly',
              'x-served-by': 'cache-',
@@ -7,6 +8,13 @@ VENDOR = {'name': 'fastly', 'deployment': 'cloud',
              'x-fastly-request-id': None,
              'via': 'fastly'},
  'cert': 'fastly',
- 'cname': 'fastly\\.net|fastlylb\\.net',
+ 'cname': 'fastly\\.net|fastlylb\\.net|fastly-edge\\.com',
  'ptr': 'fastly\\.net',
- 'nets': ['151.101.0.0/16', '199.232.0.0/16', '146.75.0.0/16', '172.111.64.0/18']}
+ 'nets': [
+  '23.235.32.0/20', '43.249.72.0/22', '90.98.0.0/17', '90.98.128.0/18',
+  '103.244.50.0/24', '103.245.222.0/23', '103.245.224.0/24', '104.156.80.0/20',
+  '140.248.64.0/18', '140.248.128.0/17', '146.75.0.0/17', '151.101.0.0/16',
+  '157.52.64.0/18', '167.82.0.0/17', '167.82.128.0/20', '167.82.160.0/20',
+  '167.82.224.0/20', '172.111.64.0/18', '185.31.16.0/22', '199.27.72.0/21',
+  '199.232.0.0/16', '2a04:4e40::/32', '2a04:4e42::/31', '2a04:4e44::/32',
+ ]}

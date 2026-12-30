@@ -239,7 +239,7 @@ class TestNegatives:
         )
         assert "google-gfe" in [m["vendor"] for m in fingerprint(r)]
 
-    def test_gfe_ptr_is_google_origin(self):
+    def test_google_cloud_ptr_is_an_origin(self):
         # A Google Cloud origin PTR behind a Cloudflare edge is a REAL
         # multi-layer answer and must be kept, not treated as noise.
         r = _result(
@@ -249,7 +249,7 @@ class TestNegatives:
         )
         names = [m["vendor"] for m in fingerprint(r)]
         assert "cloudflare" in names
-        assert "google-gfe" in names
+        assert "google-cloud" in names and "google-gfe" not in names
 
     def test_x_served_by_marketing_site_not_fastly(self):
         # cloudflare.com case from the big sweep: "x-served-by:

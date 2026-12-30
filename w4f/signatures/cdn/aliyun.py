@@ -10,6 +10,6 @@ Alibaba-internal and not used.
 """
 
 VENDOR = {'name': 'aliyun', 'deployment': 'cloud',
- 'headers': {'eagleeye-traceid': None},
+ 'headers': {'eagleeye-traceid': None, 'ali-swift-global-savetime': None},
  'cookies': [r'^acw_tc=', r'^cdn_sec_tc=', r'^aliyungf_tc='],
- 'cname': r'tbcache\.com|alicdn\.com|kunlun\w*\.com|yundunwaf\d*\.com'}
+ 'cname': r'tbcache\.com|alicdn\.com|kunlun\w*\.com|yundunwaf\d*\.com|cdngslb\.com'}

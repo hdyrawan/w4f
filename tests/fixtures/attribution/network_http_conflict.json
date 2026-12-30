@@ -3,7 +3,7 @@
     "host": "www.example.com",
     "hostport": "www.example.com:443",
     "port": 443,
-    "ips": ["166.117.0.10"],
+    "ips": ["192.0.2.10"],
     "cname": [],
     "ptr": ["a0123456789abcdef.awsglobalaccelerator.com"],
     "error": null,

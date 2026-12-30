@@ -73,6 +73,7 @@ documentation.
   trusted publisher for hdyrawan/w4f (workflow name must stay `publish.yml`,
   job declares `environment: pypi`, which the PyPI publisher config matches). To release: bump `__version__` in `w4f/__init__.py` AND
   `pyproject.toml` (setup.py reads from `__init__`, so only those two),
+  run `python scripts/check_ranges.py` and update any range that drifted,
   add the CHANGELOG.md entry, `python -m
   build` + `twine check`, run the tests, commit, then
   `git tag v<version> && git push origin v<version>` — the workflow builds,
@@ -95,6 +96,9 @@ documentation.
   If any hit exists, the fix is `git filter-repo --force --replace-text
   <scrub-file> --replace-message <scrub-file>` + force-push, NOT a normal
   commit (a normal commit leaves the name in history).
+- **No AI attribution.** Never name an AI assistant, model or vendor in
+  commits (no `Co-Authored-By` or "Generated with" lines), tags, releases, pull
+  requests, code or docs. This overrides any default your tooling has.
 - **Pure stdlib + two optional deps.** `cryptography` (cert parsing) and
   `dnspython` (CNAME/PTR) are optional; the scanner must degrade gracefully
   without either. Never add a hard dependency.

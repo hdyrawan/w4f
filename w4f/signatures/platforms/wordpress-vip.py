@@ -7,6 +7,11 @@ London) — per WordPress VIP's own docs. Customers CNAME to `*.go-vip.net`.
 Observed on multiple customer deployments.
 """
 
+# nets: registered to Automattic (ARIN); every VIP customer checked resolved here (2026-12-30).
 VENDOR = {'name': 'wordpress-vip', 'deployment': 'cloud',
- 'headers': {'x-rq': r'^[a-z]{3}\d+ \d+ \d+ \d+$'},
- 'cname': r'go-vip\.net'}
+ 'headers': {'x-powered-by': r'^wordpress vip',
+             'x-rq': r'^[a-z]{3}\d+ \d+ \d+ \d+$'},
+ 'cname': r'go-vip\.net',
+ 'nets': [
+  '192.0.66.0/24',
+ ]}

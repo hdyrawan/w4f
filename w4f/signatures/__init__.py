@@ -29,6 +29,7 @@ import sys
 _ALLOWED_KEYS = {
     "name", "headers", "cookies", "cert", "cname", "ptr", "nets",
     "requires", "weights", "deployment", "block", "product_of",
+    "runs_on",
 }
 # Keys a `block` rule (the --verify / refusal-response block page) may carry.
 # Block pages used to live in a hardcoded if-chain inside scanner.py, which
@@ -139,12 +140,14 @@ def _validate_vendor(v: dict) -> None:
     if "deployment" in v and v["deployment"] not in _DEPLOYMENTS:
         raise SignatureError(
             f"{name}: deployment {v['deployment']!r} not in {sorted(_DEPLOYMENTS)}")
-    if "product_of" in v:
-        parents = v["product_of"]
-        if (not isinstance(parents, list) or not parents
-                or not all(isinstance(p, str) and p and p != name for p in parents)):
+    for key in ("product_of", "runs_on"):
+        if key not in v:
+            continue
+        names = v[key]
+        if (not isinstance(names, list) or not names
+                or not all(isinstance(p, str) and p and p != name for p in names)):
             raise SignatureError(
-                f"{name}: 'product_of' must be a non-empty list of other vendor names")
+                f"{name}: {key!r} must be a non-empty list of other vendor names")
     _validate_block(name, v.get("block"))
 
 

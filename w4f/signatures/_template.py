@@ -68,6 +68,11 @@ VENDOR = {
     # as the edge and this one under `related`, instead of the two competing.
     "product_of": ["my-vendor-cdn"],
 
+    # OPTIONAL — names of edge signatures whose network this product is always
+    # served from (netlify -> aws-global-accelerator). When both match, this
+    # one is the edge and the network moves to `related`.
+    "runs_on": ["some-network"],
+
     # OPTIONAL — confidence weights override for the six categories
     # (netblock/cert/cname/ptr/headers/cookies). Defaults are in
     # w4f/scanner.py CONF_WEIGHTS; only override when a signal is unusually

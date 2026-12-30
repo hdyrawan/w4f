@@ -166,8 +166,8 @@ class TestNewSignatures:
         # resolves to AWS Global Accelerator ranges
         # (15.197.x / 3.33.x) with no elb.amazonaws.com CNAME.
         assert "aws-global-accelerator" in self._names(
-            ips=["15.197.0.10", "3.33.0.10"])
-        assert "aws-global-accelerator" in self._names(ips=["3.33.0.10"])
+            ips=["15.197.0.10", "3.33.128.10"])
+        assert "aws-global-accelerator" in self._names(ips=["3.33.128.10"])
 
     def test_sucuri_netblock_positive(self):
         # Sucuri's own published firewall ranges — a fronted host resolves into

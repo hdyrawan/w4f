@@ -104,15 +104,19 @@ def role_of(match: dict) -> str:
     return "origin" if dep == "origin" else "edge"
 
 
-def _is_addon(cand: dict, vendors: set[str]) -> bool:
-    """True when `cand` is a product of another vendor that also matched.
+def _is_related(cand: dict, vendors: set[str]) -> bool:
+    """True when `cand` belongs to another vendor that also matched.
 
-    cloudflare-waf next to cloudflare is one edge seen twice, not two rival
-    claims. On its own an add-on still competes like any other edge.
+    Either an add-on (cloudflare-waf next to cloudflare) or the network that
+    a platform is always served from (aws-global-accelerator under netlify).
+    Both are one edge seen twice, not two rival claims. On its own the
+    candidate still competes like any other edge.
     """
     from w4f.vendors import VENDORS
     parents = (VENDORS.get(cand["vendor"]) or {}).get("product_of") or []
-    return any(p in vendors for p in parents)
+    return (any(p in vendors for p in parents)
+            or any(cand["vendor"] in ((VENDORS.get(v) or {}).get("runs_on") or [])
+                   for v in vendors))
 
 
 def _candidate(match: dict) -> dict:
@@ -228,10 +232,10 @@ def attribute(result: dict) -> dict:
 
     # Only EDGE candidates compete for the edge. An origin stack underneath a
     # real edge (imperva in front of nginx) is a layer, not a rival claim, and
-    # an add-on of a matched edge is the same edge.
+    # an add-on or carrier network of a matched edge is the same edge.
     all_edges = [c for c in candidates if c["role"] == "edge"]
     names = {c["vendor"] for c in all_edges}
-    related = [c for c in all_edges if _is_addon(c, names)]
+    related = [c for c in all_edges if _is_related(c, names)]
     edges = [c for c in all_edges if c not in related]
     attribution["related"] = related
     # An origin is primary only when no edge matched at all, however well

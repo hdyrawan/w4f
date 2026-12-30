@@ -66,11 +66,13 @@ VENDOR = {
     "weights": {"cname": 25},       # optional confidence override
     "deployment": "cloud",          # cloud | on-prem | origin (optional)
     "block": {...},                 # block page(s), see below (optional)
+    "product_of": ["parent"],       # add-on to another edge signature (optional)
+    "runs_on": ["network"],         # network it is always served from (optional)
 }
 ```
 
 Allowed keys: `name`, `headers`, `cookies`, `cert`, `cname`, `ptr`, `nets`,
-`requires`, `weights`, `deployment`, `block`. Anything else is a hard loader
+`requires`, `weights`, `deployment`, `block`, `product_of`, `runs_on`. Anything else is a hard loader
 error. A header key ending in `*` is a prefix match (exact keys stay exact —
 the arvancloud lesson: a glob that never fires is a dead rule).
 
@@ -84,6 +86,19 @@ target a single IP at all, so it is worth setting.
 **Leave it unset for a vendor sold both ways.** Imperva ships Incapsula
 (cloud) and SecureSphere (on-prem) under one name; a static tag would be
 wrong half the time, so the observed block page carries the variant instead.
+
+### `product_of` and `runs_on`: signatures that describe one edge
+
+Two signatures can match the same edge without being rivals.
+
+- `product_of` marks an add-on. `cloudflare-waf` is a product of `cloudflare`,
+  so when both match, Cloudflare is the edge.
+- `runs_on` marks a carrier. `netlify` runs on `aws-global-accelerator`, so when
+  both match, Netlify is the edge.
+
+The other one is listed in `attribution.related`. Use `runs_on` only when the
+product is always served from that network. A site owner can put their own
+Cloudflare zone in front of a hosting platform, and then Cloudflare is the edge.
 
 ### `block` — the WAF's own block page
 
@@ -298,7 +313,8 @@ vendor-specific header before it means anything.
 
 ### PTR / reverse DNS
 
-`*.1e100.net` / `*.googleusercontent.com` = Google Cloud origin.
+`*.1e100.net` = Google's own front end. `*.bc.googleusercontent.com` = any Google
+Cloud address (`google-cloud`, an origin), the counterpart of the EC2 names.
 `*.awsglobalaccelerator.com` = AWS Global Accelerator.
 `*.cloudfront.net` = CloudFront. `*.deploy.static.akamaitechnologies.com`
 = Akamai.
@@ -309,10 +325,19 @@ Vendor-owned IP ranges (anycast for Cloudflare/Akamai/Fastly, ASN-owned for
 Imperva, AWS GA's 15.197/3.33, etc.). The strongest single signal because
 it cannot be faked by a misbehaving origin.
 
+Ranges come from a list the vendor publishes, or from a block registered to the
+vendor and used only for that edge. Each signature file names its source and the
+date it was read. `python scripts/check_ranges.py` compares the published ones
+with the live lists; run it before a release.
+
+Lists that were checked and rejected: Bunny and Gcore (individual addresses that
+change often), KeyCDN and CacheFly (origin-pull servers, not visitor-facing
+edges).
+
 ## Multi-layer answers
 
 w4f reports every vendor that matches — a host is often *edge + origin*:
-`cloudflare (edge) + google-gfe (GCP origin PTR)` or
+`cloudflare (edge) + google-cloud (GCP origin PTR)` or
 `aws-cloudfront (edge) + aws-s3 (origin server header)`. That is a finding,
 not noise: the first name is the edge you fight (WAF/CDN), the rest is the
 origin behind it. Ranked by signal count, so the edge with the most

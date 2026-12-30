@@ -620,7 +620,12 @@ def fingerprint(result: dict) -> list[dict]:
     ]).lower()
     cnames = " ".join(result.get("cname", [])).lower()
     ptrs = " ".join(result.get("ptr", [])).lower()
-    ips = result.get("ips", [])
+    ips = []
+    for ip in result.get("ips", []):
+        try:
+            ips.append((ip, ipaddress.ip_address(ip)))
+        except ValueError:
+            pass
 
     matches = []
     for name, rules in VENDORS.items():
@@ -676,17 +681,15 @@ def fingerprint(result: dict) -> list[dict]:
             items.append({"category": "ptr", "detail": first})
             cats.add("ptr")
         for net in vendor_nets(name):
-            for ip in ips:
-                try:
-                    if ipaddress.ip_address(ip) in net:
-                        evidence.append(f"netblock: {ip} in {net}")
-                        items.append({"category": "netblock", "detail": f"{ip} in {net}"})
-                        cats.add("netblock")
-                        break
-                except ValueError:
-                    pass
+            for ip, addr in ips:
+                if addr in net:
+                    evidence.append(f"netblock: {ip} in {net}")
+                    items.append({"category": "netblock", "detail": f"{ip} in {net}"})
+                    cats.add("netblock")
+                    break
         if evidence and _required_signals_ok(rules, headers, set_cookies,
-                                             cert_text, cnames, ptrs, ips):
+                                             cert_text, cnames, ptrs,
+                                             [ip for ip, _ in ips]):
             weights = {**CONF_WEIGHTS, **(rules.get("weights") or {})}
             conf = sum(weights.get(c, 0) for c in cats)
             match = {"vendor": name, "signals": len(evidence),
@@ -1107,6 +1110,7 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
             result["error"] = "DNS did not resolve"
             result["error_class"] = resolved.get("dns_error") or "dns-error"
             result["dns_error_detail"] = resolved.get("dns_error_detail")
+            result["attribution"] = attribute(result)
             return result
         tls = tls_probe(host, port, path, timeout, do_http)
         result["tls"] = tls

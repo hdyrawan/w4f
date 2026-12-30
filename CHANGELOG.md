@@ -5,6 +5,28 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.1.46] — unreleased
+
+### Added
+- 19 signatures. CDNs: CDN77, CacheFly, Merlin CDN. Platforms: Netlify, GitHub
+  Pages, Fly.io, Render, Railway, Shopify, Webflow, Framer, Pantheon, WP Engine,
+  WordPress.com. Hosting, reported as origins: Heroku, Kinsta, Acquia,
+  Platform.sh, Google Cloud.
+- IP ranges for 24 products, up from 7. Cloudflare, Fastly, CloudFront, Global
+  Accelerator, Imperva, ArvanCloud and Front Door now follow the vendors'
+  published lists, including IPv6.
+- More signals for Vercel, Front Door, Gcore, KeyCDN, Kakao, Alibaba Cloud, Wix,
+  WordPress VIP and Squarespace.
+- Signatures accept `runs_on`, for platforms served from another vendor's network.
+- `scripts/check_ranges.py` reports drift from the published lists.
+
+### Fixed
+- `*.googleusercontent.com` addresses were reported as `google-gfe`. Any Google
+  Cloud address has that name, so they are now `google-cloud`, an origin.
+- Ranges that were wider than the published ones are narrowed (Fastly, Global
+  Accelerator, CloudFront).
+- Hosts that fail DNS now carry an `attribution` with state `ERROR`.
+
 ## [0.1.45] — 2026-12-30
 
 ### Fixed
