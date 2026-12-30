@@ -16,9 +16,9 @@ def _cert(san="", subject=""):
     ("example.com", "example.com, *.example.com", True),           # exact (bare)
     ("example.com", "*.example.com", False),                       # wildcard != bare
     ("a.b.example.com", "*.example.com", False),                   # one label only
-    ("evil.com", "example.com, *.example.com", False),
+    ("attacker.example", "example.com, *.example.com", False),
     ("WWW.EXAMPLE.COM", "www.example.com", True),                  # case-insensitive
-    ("api.example.com", "*.example.com.evil.com", False),          # not a suffix match
+    ("api.example.com", "*.example.com.attacker.example", False),          # not a suffix match
 ])
 def test_coverage_matching(host, san, expected):
     assert cert_covers_host(host, _cert(san=san)) is expected
@@ -26,13 +26,13 @@ def test_coverage_matching(host, san, expected):
 
 def test_cn_fallback_when_no_san():
     assert cert_covers_host("example.com", _cert(subject="commonName=example.com")) is True
-    assert cert_covers_host("other.com", _cert(subject="CN=example.com")) is False
+    assert cert_covers_host("other.example", _cert(subject="CN=example.com")) is False
 
 
 @pytest.mark.parametrize("host,cert", [
     ("203.0.113.9", {"san": "example.com"}),   # IP literal -> undecidable
-    ("x.com", {"san": "", "subject": ""}),     # no names -> undecidable
-    ("x.com", {}),                             # no cert fields
+    ("sub.example", {"san": "", "subject": ""}),     # no names -> undecidable
+    ("sub.example", {}),                             # no cert fields
 ])
 def test_undecidable_returns_none(host, cert):
     assert cert_covers_host(host, cert) is None
