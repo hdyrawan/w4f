@@ -16,6 +16,15 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.14.0] — unreleased
+
+### Added
+- **`prophaze`** (WAF) — Prophaze KubeWAF's `kubewaf.com` delegation CNAME
+  (boundary-anchored), surfaced by a regional sweep.
+- **`cloudrity`** (WAF) — Viettel Cloudrity's distinctive `Server: Cloudrity`
+  token (header-only, LOW confidence; a unique product name with near-zero
+  collision).
+
 ## [0.13.0] — unreleased
 
 ### Added
