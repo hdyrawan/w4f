@@ -435,7 +435,7 @@ class TestRollup:
     def test_weak_verdicts_called_out(self):
         from w4f.report import fmt_rollup
         rs = _results_fixture()
-        rs[0]["verdict"] = [{"vendor": "nginx", "signals": 1, "confidence": 7,
+        rs[0]["verdict"] = [{"vendor": "kong", "signals": 1, "confidence": 7,
                              "categories": ["headers"], "evidence": []}]
         out = fmt_rollup(rs)
         assert "headers only" in out

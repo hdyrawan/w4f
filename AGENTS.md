@@ -53,7 +53,7 @@ documentation.
   trailing `@` endmarks stripped, all 11 rows kept) — do not "improve" the
   layout, it must match taag.
 - **Testing is mandatory before a release.** `python -m pytest` runs the
-  offline suite (≈470 tests; local TLS server, no internet). The vendor
+  offline suite (local TLS server, no internet). The vendor
   signature table has per-regex sanity tests — when adding a vendor or
   signature, add a positive AND a negative case to `tests/`. The
   `--verify` block-page matcher tests the two field traps (title at end of
@@ -240,7 +240,9 @@ new output paths going through these.
    handshake, so the `certificate required` alert lands on the first app
    data, not in the handshake. Check the GET error too, not just the connect.
 4. **Don't mislabel AWS.** `aws-s3` must match `s3…amazonaws.com` CNAMEs only;
-   EC2/ELB PTRs (`compute.amazonaws.com`, `elb.amazonaws.com`) are `aws-elb`.
+   an EC2-style PTR (`ec2-….compute.amazonaws.com`) is `aws-ec2`, an origin.
+   Load balancer addresses carry the same PTR, so it never proves `aws-elb`;
+   that needs the `elb.amazonaws.com` CNAME or the `server: awselb` header.
    A broad `amazonaws.com` PTR rule mislabels every EC2 host as S3.
 5. **Multiple `Set-Cookie` headers.** Header parsing must collect cookies into
    a list (`set-cookie-list`), not overwrite — WAF signatures often live in

@@ -5,7 +5,31 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
-## [0.1.44] — unreleased
+## [0.1.45] — 2026-12-30
+
+### Fixed
+- EC2 hosts outside us-east-1 were reported as `aws-elb`. Their PTR names now
+  match `aws-ec2`; load balancers are still found by CNAME and `server` header.
+- Cloudflare challenge pages could come back `UNKNOWN` because `cloudflare` and
+  `cloudflare-waf` competed. Add-on products now report under their parent, in
+  a new `attribution.related` list. Also applies to AWS WAF, Fastly WAF and
+  Cloudflare Workers.
+- A recognised origin no longer outranks a recognised edge.
+- `pepyaka` no longer matches on `x-cache-status`, nor `tengine` on
+  `x-server-id`. Both headers are generic.
+- When every address of a host fails, the most useful error is reported. An
+  IPv4 timeout is no longer hidden by an IPv6 "network is unreachable".
+
+### Changed
+- If only a web server or host was recognised, the table shows
+  `unknown (nginx)` rather than `nginx`, and SARIF files it under
+  `w4f/unknown-edge` as a note. JSON still names it, with `"role": "origin"`.
+- CSV gains a final `role` column.
+- Signatures accept an optional `product_of` list.
+- README rewritten; the JSON, error and exit code reference is now in
+  `docs/output.md`.
+
+## [0.1.44] — 2026-12-30
 
 Full-codebase review (features, quality, security). First release from the
 fresh repository; earlier per-release notes are not carried over.

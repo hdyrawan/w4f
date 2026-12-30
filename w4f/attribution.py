@@ -104,6 +104,17 @@ def role_of(match: dict) -> str:
     return "origin" if dep == "origin" else "edge"
 
 
+def _is_addon(cand: dict, vendors: set[str]) -> bool:
+    """True when `cand` is a product of another vendor that also matched.
+
+    cloudflare-waf next to cloudflare is one edge seen twice, not two rival
+    claims. On its own an add-on still competes like any other edge.
+    """
+    from w4f.vendors import VENDORS
+    parents = (VENDORS.get(cand["vendor"]) or {}).get("product_of") or []
+    return any(p in vendors for p in parents)
+
+
 def _candidate(match: dict) -> dict:
     """Project a verdict entry into the attribution view (no new facts)."""
     score = match.get("confidence", 0)
@@ -196,6 +207,7 @@ def attribute(result: dict) -> dict:
         "role": None,
         "alternatives": [],
         "layers": [],
+        "related": [],
         "evidence": [],
     }
     if result.get("error"):
@@ -214,10 +226,18 @@ def attribute(result: dict) -> dict:
         attribution["observations"] = observations(result)
         return attribution
 
-    primary, rest = candidates[0], candidates[1:]
     # Only EDGE candidates compete for the edge. An origin stack underneath a
-    # real edge (imperva in front of nginx) is a layer, not a rival claim.
-    edges = [c for c in candidates if c["role"] == "edge"]
+    # real edge (imperva in front of nginx) is a layer, not a rival claim, and
+    # an add-on of a matched edge is the same edge.
+    all_edges = [c for c in candidates if c["role"] == "edge"]
+    names = {c["vendor"] for c in all_edges}
+    related = [c for c in all_edges if _is_addon(c, names)]
+    edges = [c for c in all_edges if c not in related]
+    attribution["related"] = related
+    # An origin is primary only when no edge matched at all, however well
+    # evidenced it is: an EC2 PTR says where a host runs, not what fronts it.
+    primary = edges[0] if edges else candidates[0]
+    rest = [c for c in candidates if c is not primary and c not in related]
     tied = [c for c in edges
             if c["score"] >= AMBIGUITY_FLOOR
             and edges[0]["score"] - c["score"] <= AMBIGUITY_MARGIN] if edges else []
@@ -225,7 +245,7 @@ def attribute(result: dict) -> dict:
     if len(tied) > 1:
         attribution["state"] = STATE_AMBIGUOUS
         attribution["candidates"] = tied
-        rest_amb = [c for c in candidates if c not in tied]
+        rest_amb = [c for c in rest if c not in tied]
         attribution["alternatives"] = [c for c in rest_amb if c["role"] == "edge"]
         attribution["layers"] = [c for c in rest_amb if c["role"] == "origin"]
         # evidence for each tied candidate, so the reader can break the tie
@@ -263,7 +283,8 @@ def attribute(result: dict) -> dict:
     # the misreading this split removes.
     attribution["alternatives"] = [c for c in rest if c["role"] == "edge"]
     attribution["layers"] = [c for c in rest if c["role"] == "origin"]
-    attribution["evidence"] = evidence_for(verdict[0])
+    attribution["evidence"] = evidence_for(
+        next(m for m in verdict if m.get("vendor", "") == primary["vendor"]))
     return attribution
 
 

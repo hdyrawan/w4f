@@ -170,6 +170,24 @@ def _attribution(r: dict) -> dict:
     return att if att else attribute(r)
 
 
+def primary_match(r: dict) -> dict:
+    """The verdict entry the attribution settled on ({} when none matched).
+
+    Not always ``verdict[0]``: an edge outranks a better-evidenced origin,
+    and an add-on (cloudflare-waf) reports under its parent.
+    """
+    ver = r.get("verdict") or []
+    vendor = _attribution(r).get("vendor")
+    return next((m for m in ver if vendor and m.get("vendor") == vendor),
+                ver[0] if ver else {})
+
+
+def origin_only(r: dict) -> bool:
+    """True when the only match is a web server or host, not an edge."""
+    att = _attribution(r)
+    return att.get("state") == ATT.STATE_ATTRIBUTED and att.get("role") == "origin"
+
+
 # Confidence bands are what a reader acts on; the number is the tiebreak.
 _BAND_SHORT = {ATT.HIGH: "HIGH", ATT.MEDIUM: "MED", ATT.LOW: "LOW"}
 _BAND_COLOR = {ATT.HIGH: _GREEN, ATT.MEDIUM: _YELLOW, ATT.LOW: _DIM}
@@ -484,7 +502,7 @@ def fmt_summary_table(results: list[dict]) -> str:
     plain: list[dict[str, str]] = []
     for r in results:
         ver = r.get("verdict") or []
-        top = ver[0] if ver else {}
+        top = primary_match(r)
         att = _attribution(r)
         state = att.get("state")
         # The EDGE cell reports the STATE, not just a name: an ambiguous pair
@@ -496,6 +514,9 @@ def fmt_summary_table(results: list[dict]) -> str:
             edge = "INTERCEPTED"
         elif state == ATT.STATE_ERROR:
             edge = "-"
+        elif origin_only(r):
+            # a recognised web server is not a recognised edge
+            edge = f"unknown ({top.get('vendor', '?')})"
         elif ver:
             edge = top.get("vendor", "unknown")
             if len(ver) > 1:
@@ -508,7 +529,7 @@ def fmt_summary_table(results: list[dict]) -> str:
         plain.append({
             "host": _hp(r),
             "edge": edge,
-            "conf": _conf_cell(att),
+            "conf": "-" if origin_only(r) else _conf_cell(att),
             "basis": _basis(top) if (ver and state != ATT.STATE_INTERCEPTED) else "-",
             "tls": _tls_cell(r),
             "cert": _cert_cell(r),
@@ -539,10 +560,11 @@ def fmt_summary_table(results: list[dict]) -> str:
             if key == "host":
                 cell = _wrap(val, _CYAN)
             elif key == "edge":
-                cell = _wrap(val, _BOLD + _vendor_color(ver[0]["vendor"])) if ver \
+                cell = _wrap(val, _BOLD + _vendor_color(primary_match(r)["vendor"])) \
+                    if ver and not origin_only(r) \
                     else _wrap(val, _DIM)
             elif key == "basis":
-                cell = _wrap(val, _YELLOW if (ver and ATT.is_weak(ver[0].get("categories")))
+                cell = _wrap(val, _YELLOW if (ver and ATT.is_weak(primary_match(r).get("categories")))
                              else _DIM)
             elif key == "notes":
                 cell = "  ".join(_wrap(t, c) for t, c in _flag_tokens(r))
@@ -680,6 +702,8 @@ def fmt_compact_block(r: dict) -> str:
         return "\n".join(lines)
 
     # ATTRIBUTED
+    if att.get("role") == "origin":
+        lines.append(_row2("EDGE", _wrap("UNKNOWN — only the origin was recognised", _DIM)))
     lines.append(_candidate_line({"vendor": att.get("vendor", "?"),
                                   "confidence": att.get("confidence"),
                                   "score": att.get("score", 0)}, indent="  "))
@@ -790,6 +814,9 @@ def _analysis_sections(att: dict, r: dict) -> list[str]:
 
     # ATTRIBUTED
     out.append("EDGE")
+    if att.get("role") == "origin":
+        out.append(_row2("", _wrap("UNKNOWN — only the origin was recognised", _DIM)))
+        out.append("ORIGIN")
     out.append(_candidate_line({"vendor": att.get("vendor", "?"),
                                 "confidence": att.get("confidence"),
                                 "score": att.get("score", 0)}, indent="  "))
@@ -810,6 +837,13 @@ def _analysis_sections(att: dict, r: dict) -> list[str]:
         for ly in layers:
             out.append(_wrap("      ↓", _DIM))
             out.append(f"  {ly.get('vendor', '?')}")
+    related = att.get("related") or []
+    if related:
+        out.append("")
+        out.append("RELATED")
+        for rel in related:
+            out.append(_candidate_line(rel, indent="  "))
+            out.append("  " + _wrap(f"  {_basis_pretty(rel.get('basis'))}", _DIM))
     alts = att.get("alternatives") or []
     if alts:
         out.append("")
@@ -853,9 +887,10 @@ def fmt_rollup(results: list[dict], elapsed: float | None = None) -> str:
     mtls = blocks = errors = 0
     for r in results:
         ver = r.get("verdict") or []
-        if ver:
-            counts[ver[0]["vendor"]] = counts.get(ver[0]["vendor"], 0) + 1
-            if ATT.is_weak(ver[0].get("categories")):
+        if ver and not origin_only(r):
+            top_match = primary_match(r)
+            counts[top_match["vendor"]] = counts.get(top_match["vendor"], 0) + 1
+            if ATT.is_weak(top_match.get("categories")):
                 weak += 1
         elif not r.get("error"):
             unknown.append(_hp(r))
@@ -1006,6 +1041,8 @@ CSV_HEADER = [
     # appended (0.1.35) — the attribution state, so a consumer can tell an
     # ATTRIBUTED row from an AMBIGUOUS or INTERCEPTED one without re-deriving
     "state",
+    # appended (0.1.45) — "edge" or "origin": what kind of thing `verdict` is
+    "role",
 ]
 
 
@@ -1032,7 +1069,7 @@ def csv_doc(results: list[dict]) -> str:
     w.writerow(CSV_HEADER)
     for r in results:
         ver = r.get("verdict") or []
-        top = ver[0] if ver else {}
+        top = primary_match(r)
         tls = r.get("tls") or {}
         http = tls.get("http") or {}
         blk = r.get("block") or {}
@@ -1054,6 +1091,7 @@ def csv_doc(results: list[dict]) -> str:
             _basis(top) if top else "",
             http.get("final_host", ""),
             _attribution(r).get("state", ""),
+            _attribution(r).get("role") or "",
         ]])
     return buf.getvalue()
 
@@ -1085,7 +1123,8 @@ def _sarif_level(r: dict) -> str:
     """
     if r.get("error"):
         return "error"
-    if (r.get("block") or {}).get("vendor") or r.get("verdict") or r.get("mtls"):
+    if ((r.get("block") or {}).get("vendor") or r.get("mtls")
+            or (r.get("verdict") and not origin_only(r))):
         return "warning"
     return "note"
 
@@ -1125,7 +1164,7 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
         err = r.get("error")
         blk = r.get("block") or {}
         ver = r.get("verdict") or []
-        top = ver[0] if ver else {}
+        top = primary_match(r)
         _att = _attribution(r)
         level = _sarif_level(r)
         props = {
@@ -1172,6 +1211,11 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
             _rule("w4f/mtls", "mutual-tls", "server demands a client certificate", "warning")
             rule_id = "w4f/mtls"
             message = f"{host}: server demands a client certificate (mTLS)"
+        elif origin_only(r):
+            _rule("w4f/unknown-edge", "unknown-edge",
+                  "no CDN/WAF signature matched (unknown origin)", "note")
+            rule_id = "w4f/unknown-edge"
+            message = f"{host}: no edge recognised, origin {top['vendor']}"
         elif ver:
             names = ", ".join(m["vendor"] for m in ver)
             rule_id = f"w4f/{top['vendor']}"

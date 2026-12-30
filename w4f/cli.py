@@ -226,10 +226,10 @@ def _risk_rank(r: dict) -> int:
         return 1
     if (r.get("tls") or {}).get("mtls"):
         return 2
-    ver = r.get("verdict") or []
-    if not ver:
+    from w4f.report import origin_only, primary_match
+    if not r.get("verdict") or origin_only(r):
         return 3
-    if is_weak(ver[0].get("categories")):
+    if is_weak(primary_match(r).get("categories")):
         return 4
     return 5
 
@@ -241,8 +241,9 @@ def display_order(results: list[dict], mode: str) -> list[dict]:
     if mode == "host":
         return sorted(results, key=lambda r: r["hostport"])
     if mode == "edge":
+        from w4f.report import primary_match
         return sorted(results, key=lambda r: (
-            (r.get("verdict") or [{}])[0].get("vendor", "~unknown"), r["hostport"]))
+            primary_match(r).get("vendor", "~unknown"), r["hostport"]))
     return sorted(results, key=lambda r: (_risk_rank(r), r["hostport"]))
 
 

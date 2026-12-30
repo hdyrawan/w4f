@@ -63,6 +63,11 @@ VENDOR = {
         {"kind": "header", "name": "x-my-vendor-id"},
     ],
 
+    # OPTIONAL — names of the edge signatures this product is an add-on to
+    # (cloudflare-waf -> cloudflare). When both match, the parent is reported
+    # as the edge and this one under `related`, instead of the two competing.
+    "product_of": ["my-vendor-cdn"],
+
     # OPTIONAL — confidence weights override for the six categories
     # (netblock/cert/cname/ptr/headers/cookies). Defaults are in
     # w4f/scanner.py CONF_WEIGHTS; only override when a signal is unusually

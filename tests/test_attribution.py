@@ -377,7 +377,7 @@ class TestMachineOutputs:
         import io
 
         from w4f.report import CSV_HEADER, csv_doc
-        assert CSV_HEADER[-1] == "state"
+        assert CSV_HEADER.index("state") == 16 and CSV_HEADER[-1] == "role"
         # every pre-0.1.35 column keeps its index
         assert CSV_HEADER[:16] == [
             "host", "port", "ips", "cname", "verdict", "confidence", "signals",
@@ -385,7 +385,7 @@ class TestMachineOutputs:
             "error", "basis", "final_host"]
         rows = list(csv.reader(io.StringIO(csv_doc([
             _result([_match("cloudflare", 82, ["netblock", "cert"])])]))))
-        assert rows[1][-1] == ATT.STATE_ATTRIBUTED
+        assert rows[1][16] == ATT.STATE_ATTRIBUTED and rows[1][-1] == "edge"
 
     def test_sarif_files_interception_under_its_own_rule(self):
         import json

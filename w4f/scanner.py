@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import ipaddress
 import logging
 import re
@@ -61,6 +62,43 @@ def host_header(host: str, port: int) -> str:
     """Host header value: bracket IPv6, append a non-default port."""
     h = f"[{host}]" if ":" in host else host
     return h if port == 443 else f"{h}:{port}"
+
+
+def _connect_error_rank(e: Exception) -> int:
+    """How much a failed connect says about the host (higher = more)."""
+    if isinstance(e, ConnectionRefusedError):
+        return 3
+    if isinstance(e, socket.timeout):
+        return 2
+    if getattr(e, "errno", None) in (errno.ENETUNREACH, errno.EHOSTUNREACH,
+                                     errno.EADDRNOTAVAIL, errno.EAFNOSUPPORT):
+        return 0
+    return 1
+
+
+def _connect(address: tuple[str, int], timeout: float) -> socket.socket:
+    """``socket.create_connection`` that reports the most useful failure.
+
+    The stdlib raises the LAST address's error. On a machine without IPv6
+    that is "Network is unreachable" for every dual-stack host, which hides
+    the IPv4 timeout or refusal that actually describes it.
+    """
+    host, port = address
+    best: Exception | None = None
+    for family, kind, proto, _, sockaddr in socket.getaddrinfo(
+            host, port, 0, socket.SOCK_STREAM):
+        sock = None
+        try:
+            sock = socket.socket(family, kind, proto)
+            sock.settimeout(timeout)
+            sock.connect(sockaddr)
+            return sock
+        except OSError as e:
+            if sock is not None:
+                sock.close()
+            if best is None or _connect_error_rank(e) > _connect_error_rank(best):
+                best = e
+    raise best or OSError("getaddrinfo returned no addresses")
 
 
 def classify_error(msg: str) -> str:
@@ -311,7 +349,7 @@ def tls_probe(host: str, port: int, path: str, timeout: float, do_http: bool) ->
     verified = False
     sock = None
     try:
-        sock = socket.create_connection((host, port), timeout=timeout)
+        sock = _connect((host, port), timeout=timeout)
     except Exception as e:
         out["tls_error"] = f"connect failed: {e}"
         return out
@@ -350,7 +388,7 @@ def tls_probe(host: str, port: int, path: str, timeout: float, do_http: bool) ->
                 except Exception:
                     pass
             try:
-                sock = socket.create_connection((host, port), timeout=timeout)
+                sock = _connect((host, port), timeout=timeout)
                 ctx2 = _unverified_ctx()
                 ctx2.set_alpn_protocols(["h2", "http/1.1"])
                 try:
@@ -450,7 +488,7 @@ def http_get(host: str, port: int, path: str, timeout: float,
     def _once(verify: bool, h: str, p: int, pth: str) -> dict:
         sock = None
         try:
-            sock = socket.create_connection((h, p), timeout=timeout)
+            sock = _connect((h, p), timeout=timeout)
             ctx = ssl.create_default_context() if verify else _unverified_ctx()
             ctx.set_alpn_protocols(["http/1.1"])
             with ctx.wrap_socket(sock, server_hostname=h) as ts:
@@ -896,7 +934,7 @@ def verify_block(host: str, port: int, timeout: float) -> dict | None:
     )
     sock = None
     try:
-        sock = socket.create_connection((host, port), timeout=timeout)
+        sock = _connect((host, port), timeout=timeout)
         ctx = _unverified_ctx()
         ctx.set_alpn_protocols(["http/1.1"])
         with ctx.wrap_socket(sock, server_hostname=host) as ts:
@@ -953,7 +991,7 @@ def ws_probe(host: str, port: int, path: str, timeout: float) -> dict:
     out: dict = {"upgrade_supported": False, "error": None}
     sock = None
     try:
-        sock = socket.create_connection((host, port), timeout=timeout)
+        sock = _connect((host, port), timeout=timeout)
         ctx = _unverified_ctx()
         ctx.set_alpn_protocols(["http/1.1"])
         with ctx.wrap_socket(sock, server_hostname=host) as ts:
@@ -1007,7 +1045,7 @@ def grpc_probe(host: str, port: int, timeout: float) -> dict:
     out: dict = {"grpc_supported": False, "error": None}
     sock = None
     try:
-        sock = socket.create_connection((host, port), timeout=timeout)
+        sock = _connect((host, port), timeout=timeout)
         ctx = _unverified_ctx()
         ctx.set_alpn_protocols(["h2", "http/1.1"])
         with ctx.wrap_socket(sock, server_hostname=host) as ts:

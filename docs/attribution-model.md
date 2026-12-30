@@ -52,7 +52,7 @@ interpretation, stored on the result as `attribution`:
 | field | meaning |
 |---|---|
 | `state` | see below |
-| `vendor` | the named edge, or `None` |
+| `vendor` | the named edge, or the origin if no edge matched (see `role`), or `None` |
 | `score` | the existing 0-100 category-weight sum |
 | `confidence` | `HIGH` ≥ 70, `MEDIUM` ≥ 30, `LOW` below |
 | `basis` | the categories behind the score |
@@ -60,6 +60,7 @@ interpretation, stored on the result as `attribution`:
 | `deployment` | `cloud` / `on-prem` / `origin`, when the vendor declares one |
 | `alternatives` | competing **edge** candidates, weaker than the primary |
 | `layers` | candidates *underneath* the edge (origin stacks) — the stack, not rivals |
+| `related` | add-on products of the named edge that also matched, such as `cloudflare-waf` under `cloudflare` |
 | `candidates` | on `AMBIGUOUS`, the candidates that could not be separated |
 | `evidence` | the primary's evidence, grouped by category |
 | `observations` | on `UNKNOWN` / `INTERCEPTED`, the raw facts |
@@ -101,7 +102,12 @@ Precedence is deliberate:
    *layer*, not a rival claim: it never triggers `AMBIGUOUS`, and it is
    reported in `layers` rather than `alternatives`. The role comes from the
    `deployment` the vendors already declare — no second model — falling back
-   to the signature table for older result trees.
+   to the signature table for older result trees. An origin is named only
+   when no edge matched, whatever its score, and the console then shows
+   `unknown (nginx)`.
+4. **An add-on is not a rival of its parent.** Signatures can declare
+   `product_of`. When both match, the parent is the edge and the add-on goes
+   in `related`. An add-on that matches alone is treated like any other edge.
 
 ## Output
 
@@ -110,12 +116,13 @@ confidence band and score, the basis, the `layer` chain when the edge fronts
 an origin, and the response facts a decision needs next (path, cert, SAN,
 TLS, SPKI).
 
-`--verbose` is the analytical view, in four sections:
+`--verbose` is the analytical view, in these sections:
 
 - `EDGE` — the call, with its confidence band and basis
 - `EVIDENCE` — one category heading (`Network`, `Certificate`, `CNAME`,
   `PTR`, `HTTP`, `Cookie`) and one observation per line beneath it
 - `LAYER` — the stack the edge fronts, drawn as a stack
+- `RELATED` — add-on products of the named edge
 - `ALTERNATIVES` — competing **edge** candidates only
 
 Scores appear as one number per candidate — never as the arithmetic that

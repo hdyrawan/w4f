@@ -99,8 +99,8 @@ not a probability. Look at the basis first: a result based only on `http` or
 | `INTERCEPTED` | a TLS inspection device on your own network answered instead |
 | `ERROR` | the host couldn't be probed and DNS gave no clue |
 
-If the only match is a web server such as nginx, that server is what appears in
-the `EDGE` column. It means no CDN or WAF was recognised, not that there isn't
+If the only match is a web server such as nginx, the `EDGE` column shows
+`unknown (nginx)`. No CDN or WAF was recognised, which doesn't mean there isn't
 one. The [attribution model][model] explains the rules in full.
 
 ## Active checks

@@ -7,6 +7,7 @@ VENDOR = {'name': 'aws-waf',
  # would mislabel every CloudFront error as a WAF.
  'block': {'title': r'the request could not be satisfied',
            'body': ['request blocked'], 'priority': 70}, 'deployment': 'cloud',
+ 'product_of': ['aws-cloudfront', 'aws-elb'],
  'headers': {'x-amz-id': None,
              'x-blocked-by-waf': 'awsmanagedrules|blocked_by_custom_response',
              '_status': '403',

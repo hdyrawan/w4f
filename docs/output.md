@@ -56,8 +56,10 @@ same object. This example is shortened:
     "score": 82,
     "confidence": "HIGH",
     "basis": ["netblock", "cert", "cname", "headers"],
+    "role": "edge",
     "alternatives": [],
-    "layers": []
+    "layers": [],
+    "related": []
   },
   "error": null
 }
@@ -66,6 +68,8 @@ same object. This example is shortened:
 - `verdict` lists every match, highest score first.
 - `attribution` is the conclusion drawn from those matches. Most scripts should
   use this. See the [attribution model](attribution-model.md).
+- `attribution.role` is `edge`, or `origin` when only a web server or host was
+  recognised. Check it before treating `vendor` as a CDN or WAF.
 
 These keys appear only when they apply, so read them with `.get()` in Python:
 
