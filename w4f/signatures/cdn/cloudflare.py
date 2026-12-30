@@ -3,7 +3,8 @@
 # nets: published at www.cloudflare.com/ips-v4 and /ips-v6 (2026-12-30).
 # ranges_complete: this is the vendor's FULL edge range list (authoritative,
 # refreshed by scripts/check_ranges.py) — a header-only match off these ranges
-# is a spoof/misconfig, not this edge.
+# off these ranges cannot be confirmed as this edge (set header,
+# misconfiguration, or an uncommon edge IP such as BYOIP).
 VENDOR = {'name': 'cloudflare',
  'block': {'title': r'attention required', 'body': ['cloudflare'], 'priority': 40}, 'deployment': 'cloud', 'ranges_complete': True,
  'headers': {'server': 'cloudflare',
