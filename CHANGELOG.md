@@ -5,6 +5,16 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.7.1] — unreleased
+
+### Fixed
+- A Vercel site placed behind a customer's own Cloudflare (Cloudflare `cf-ray`
+  plus Vercel origin headers) was reported `UNKNOWN` from a weak tie. Vercel now
+  declares Cloudflare as a possible carrier (`runs_on`), so Cloudflare is named
+  as the edge with Vercel as the related origin — consistent with how Render and
+  WP Engine behind Cloudflare already resolve. Found by a diverse validation
+  sweep (passive, results kept out of the repo).
+
 ## [0.7.0] — 2026-12-30
 
 ### Added

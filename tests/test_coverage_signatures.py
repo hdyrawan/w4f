@@ -361,3 +361,14 @@ def test_unresolvable_host_still_gets_an_attribution(monkeypatch):
     monkeypatch.setattr(scanner, "resolve", lambda h: {"ips": [], "cname": [], "ptr": []})
     r = scanner.probe_one("nope.example.com", "/", 1, True)
     assert r["attribution"]["state"] == ATT.STATE_ERROR
+
+
+def test_vercel_behind_customer_cloudflare_is_cloudflare_edge():
+    # a Vercel site a customer put behind their own Cloudflare (cf-ray + vercel
+    # origin headers) -> Cloudflare is the edge, Vercel the related origin, not
+    # a weak-tie UNKNOWN
+    att = _att(ips=["203.0.113.9"],
+               headers={"server": "cloudflare", "cf-ray": "abc",
+                        "x-vercel-id": "sin1::x", "x-vercel-cache": "HIT"})
+    assert att["state"] == ATT.STATE_ATTRIBUTED and att["vendor"] == "cloudflare"
+    assert "vercel" in [c["vendor"] for c in att["related"]]
