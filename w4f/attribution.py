@@ -163,6 +163,16 @@ def _split_related(edges: list[dict], by_vendor: dict) -> tuple[list, list, dict
     return rivals, [c for c in edges if c["vendor"] in hidden], support
 
 
+def _is_addon(match: dict) -> bool:
+    """A defensive add-on (bot-management) that rides ALONGSIDE the edge rather
+    than being the edge. Falls back to the signature table like role_of, so a
+    re-read result tree or a hand-built verdict is classified consistently."""
+    if match.get("addon"):
+        return True
+    from w4f.vendors import VENDORS
+    return bool((VENDORS.get(match.get("vendor", "")) or {}).get("addon"))
+
+
 def _candidate(match: dict) -> dict:
     """Project a verdict entry into the attribution view (no new facts)."""
     score = match.get("confidence", 0)
@@ -173,6 +183,8 @@ def _candidate(match: dict) -> dict:
         "basis": list(match.get("categories") or []),
         "role": role_of(match),
     }
+    if _is_addon(match):
+        out["addon"] = True
     if match.get("deployment"):
         out["deployment"] = match["deployment"]
     if match.get("ranges_contradict"):
@@ -279,9 +291,21 @@ def attribute(result: dict) -> dict:
     # Only EDGE candidates compete for the edge. An origin stack underneath a
     # real edge (imperva in front of nginx) is a layer, not a rival claim, and
     # an add-on or carrier network of a matched edge is the same edge.
-    all_edges = [c for c in candidates if c["role"] == "edge"]
+    #
+    # A bot-management ADD-ON (datadome, perimeterx, …) rides ALONGSIDE the edge
+    # — a defensive service, never a rival CDN. Excluding it from the edge race
+    # stops it tie-blocking a real (often header-only) small CDN into UNKNOWN. It
+    # becomes an add-on of the edge (related); only when NO edge matched is the
+    # add-on itself the recognised defence (primary).
+    all_edges = [c for c in candidates if c["role"] == "edge" and not c.get("addon")]
+    addon_cands = sorted((c for c in candidates if c.get("addon")),
+                         key=lambda c: -c["score"])
     by_vendor = {m.get("vendor", ""): m for m in verdict}
     edges, related, support = _split_related(all_edges, by_vendor)
+    if edges:
+        related = related + addon_cands            # add-ons of the real edge
+    elif addon_cands:
+        related = related + addon_cands[1:]         # strongest add-on is primary
     attribution["related"] = related
 
     def weight(cand: dict) -> int:
@@ -289,7 +313,9 @@ def attribute(result: dict) -> dict:
 
     # An origin is primary only when no edge matched at all, however well
     # evidenced it is: an EC2 PTR says where a host runs, not what fronts it.
-    primary = edges[0] if edges else candidates[0]
+    # A recognised add-on outranks a bare origin as the primary defence.
+    primary = (edges[0] if edges
+               else addon_cands[0] if addon_cands else candidates[0])
     rest = [c for c in candidates if c is not primary and c not in related]
     tied = [c for c in edges
             if weight(c) >= AMBIGUITY_FLOOR

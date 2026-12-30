@@ -329,18 +329,20 @@ new output paths going through these.
     two-part stack (CDN edge + bot add-on). A sweep caught `azion.com` this way:
     `datadome` (bot, 10 = header+cookie) and `azion` (CDN, 7 = header) both
     matched, 10−7 ≤ margin and both below the floor, result UNKNOWN. That
-    specific host is now resolved by adding Azion's own delegation CNAME
-    (v0.13.0, score 20 > 10) — but the GENERAL class remains: any header-only CDN
-    plus a bot-manager still ties to UNKNOWN. The failure is SAFE (never a
-    misattribution) but it under-reports. The fix (not yet
-    shipped, deliberately — it reaches headline output) is an `addon` treatment:
-    an `addon: true` flag on the bot signatures, excluded from `all_edges` so it
-    never ties-blocks an edge, surfaced in its own `addons` field (parallel to
-    `layers`), and allowed to be primary ONLY when no edge matched (so a
-    DataDome-only host still attributes to datadome). Do NOT shove add-ons into
-    `layers` (origin role) — that re-introduces the origin/edge conflation
-    `_split_related` exists to prevent. Document-only until it is worth the
-    report.py/metrics/csv surface; captured here so it is not re-discovered.
+    specific host was first resolved by adding Azion's own delegation CNAME
+    (v0.13.0, score 20 > 10), but the GENERAL class — any header-only CDN plus a
+    bot-manager — still tied to UNKNOWN. FIXED v0.15.0 with an `addon` treatment:
+    an `addon: true` flag on every bot signature (validated as bool); `_candidate`
+    carries it (with a `VENDORS` fallback like `role_of`); and `attribute()`
+    excludes add-ons from `all_edges` so they never tie-block an edge, routes them
+    to `related` (the existing "add-ons of the edge" section — NOT `layers`, which
+    is origin role and would re-introduce the origin/edge conflation
+    `_split_related` prevents), and lets the strongest add-on be PRIMARY only when
+    no edge matched (a DataDome-only host still attributes to datadome, and an
+    add-on outranks a bare origin). Reusing `related` rather than a new `addons`
+    field kept the headline-output surface untouched — the add-on renders in the
+    verbose RELATED section like any other. Every bot+edge host now attributes the
+    edge with the bot as an add-on; validated regression-free across every sweep.
 
 ## Verification
 

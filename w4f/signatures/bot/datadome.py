@@ -1,5 +1,5 @@
 """datadome — bot vendor signature. See _template.py for the schema."""
 
-VENDOR = {'name': 'datadome', 'deployment': 'cloud',
+VENDOR = {'name': 'datadome', 'deployment': 'cloud', 'addon': True,
  'headers': {'x-datadome': None, 'server': 'datadome'},
  'cookies': ['^datadome=']}

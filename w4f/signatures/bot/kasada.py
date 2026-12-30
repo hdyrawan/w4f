@@ -1,5 +1,5 @@
 """kasada — bot vendor signature. See _template.py for the schema."""
 
-VENDOR = {'name': 'kasada', 'deployment': 'cloud',
+VENDOR = {'name': 'kasada', 'deployment': 'cloud', 'addon': True,
  'headers': {'x-kpsdk-ct': None, 'x-kasada-*': None},
  'cookies': ['^kpsdk_ct=', '^kpsdk=', '^kpsdkutm=']}

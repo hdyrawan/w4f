@@ -16,6 +16,20 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.15.0] — unreleased
+
+### Changed
+- **Bot-management vendors are now modelled as add-ons, not rival edges.** A
+  bot-manager (datadome, perimeterx, kasada, arkose, distil, queue-it,
+  shape-security) rides alongside the edge — it no longer competes for "the
+  edge". Previously a header-only CDN tied with a bot-manager header fell to the
+  weak-close-call UNKNOWN (a sweep caught the azion + datadome shape); now the
+  CDN is attributed and the bot is reported as an add-on (in the RELATED
+  section). A bot-only host still attributes to the bot, and an add-on outranks
+  a bare origin. New `addon: true` signature flag (validated); see AGENTS.md
+  known trap #11. No regressions across the validation sweeps; benchmark
+  unchanged.
+
 ## [0.14.1] — unreleased
 
 ### Fixed

@@ -7,6 +7,6 @@ bot-management edge, not a WAF. Verified from Queue-it's cookie statement
 (2026-12-30).
 """
 
-VENDOR = {'name': 'queue-it', 'deployment': 'cloud',
+VENDOR = {'name': 'queue-it', 'deployment': 'cloud', 'addon': True,
  'cookies': [r'^QueueITAccepted-SDFrts345E-V3_', r'^Queue-it-'],
  'cname': r'(?:^|[\s.])queue-it\.net(?:\s|$)'}
