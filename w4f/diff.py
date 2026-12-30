@@ -22,6 +22,14 @@ _SEVERITY_ORDER = {REGRESSION: 0, CHANGE: 1, INFO: 2}
 _EXPOSURE_RANK = {"PROTECTED": 0, "EDGE_UNVERIFIED": 1, "UNKNOWN": 2,
                   "DIRECT": 3, "ORIGIN_EXPOSED": 4}
 
+# A regression is only a move to a state that is demonstrably LESS protected —
+# the origin is reachable around the edge, or no edge is in the path. UNKNOWN
+# (the scanner couldn't tell — no IP, an error, interception) and EDGE_UNVERIFIED
+# (the edge is named but its IP can't be confirmed) are "less certain", not
+# "less protected", so they are reported as a change, never a page-worthy
+# regression — matching the exposure engine's "never a false accusation" rule.
+_EXPOSED_STATES = frozenset({"DIRECT", "ORIGIN_EXPOSED"})
+
 
 def _att(r: dict) -> dict:
     return r.get("attribution") or {}
@@ -47,10 +55,14 @@ def _host_changes(old: dict, new: dict) -> list[dict]:
                     "old": f"{o_state} {o_vendor or '-'}",
                     "new": f"{n_state} {n_vendor or '-'}"})
 
-    # Exposure — the load-bearing signal. Moving toward "exposed" is a regression.
+    # Exposure — the load-bearing signal. A regression is only a move to a
+    # demonstrably-less-protected state on a host we could actually scan; a host
+    # that became unreachable (new error) is a change carried by the error field.
     o_exp, n_exp = _exposure(old), _exposure(new)
     if o_exp != n_exp:
-        worse = _EXPOSURE_RANK.get(n_exp, 2) > _EXPOSURE_RANK.get(o_exp, 2)
+        worse = (n_exp in _EXPOSED_STATES
+                 and _EXPOSURE_RANK.get(n_exp, 2) > _EXPOSURE_RANK.get(o_exp, 2)
+                 and not new.get("error"))
         out.append({"field": "exposure", "severity": REGRESSION if worse else CHANGE,
                     "old": o_exp, "new": n_exp})
 
@@ -60,8 +72,10 @@ def _host_changes(old: dict, new: dict) -> list[dict]:
     if n_inc and not o_inc:
         out.append({"field": "inconsistent", "severity": REGRESSION,
                     "old": False, "new": True})
-    o_oc = {c.get("name") for c in (old.get("exposure") or {}).get("origin_candidates") or []}
-    n_oc = {c.get("name") for c in (new.get("exposure") or {}).get("origin_candidates") or []}
+    o_oc = {c.get("name") for c in (old.get("exposure") or {}).get("origin_candidates") or []
+            if isinstance(c, dict)}
+    n_oc = {c.get("name") for c in (new.get("exposure") or {}).get("origin_candidates") or []
+            if isinstance(c, dict)}
     for name in sorted(n_oc - o_oc):
         out.append({"field": "origin_candidate", "severity": REGRESSION,
                     "old": None, "new": name})
@@ -93,8 +107,11 @@ def diff_results(old: list[dict], new: list[dict]) -> dict:
     list of ``{hostport, changes:[...]}`` and ``regressions`` is the count of
     hosts carrying at least one regression (the number worth alerting on).
     """
-    o_by = {r.get("hostport"): r for r in old if r.get("hostport")}
-    n_by = {r.get("hostport"): r for r in new if r.get("hostport")}
+    # Tolerate a malformed baseline (a list of non-dicts, e.g. a target-json
+    # file picked by mistake) — never raise on bad input. Duplicate hostports
+    # keep the last occurrence (normal w4f output has unique hostports).
+    o_by = {r["hostport"]: r for r in old if isinstance(r, dict) and r.get("hostport")}
+    n_by = {r["hostport"]: r for r in new if isinstance(r, dict) and r.get("hostport")}
     added = sorted(set(n_by) - set(o_by))
     removed = sorted(set(o_by) - set(n_by))
     changed = []

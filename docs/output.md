@@ -156,6 +156,9 @@ sibling leaks the origin). An `origin_candidates` host also raises a
 | 2 | invalid options, no targets, or an unreadable target file |
 | 3 | `--baseline` only: the scan is clean but a host regressed vs the baseline |
 
+Exit 1 (a host errored) takes precedence over 3, so a scheduled run should treat
+**both** 1 and 3 as "look at this" — an errored host can mask a regression.
+
 ## Examples
 
 ```bash

@@ -83,3 +83,37 @@ def test_cli_exit_3_on_regression(tmp_path, monkeypatch):
     rc = cli.main(["--target", "www.example.com", "--quiet",
                    "--baseline", str(baseline)])
     assert rc == 3
+
+
+def test_becoming_unreachable_is_not_a_protection_regression():
+    # scanner couldn't reach the host (error) -> the exposure change is not a
+    # page-worthy regression; the error field carries the signal
+    old = [_r("a:443", exposure="PROTECTED")]
+    new = [_r("a:443", exposure="UNKNOWN", error="connect failed: timed out")]
+    d = diff.diff_results(old, new)
+    assert d["regressions"] == 0
+    sev = {c["field"]: c["severity"] for c in d["changed"][0]["changes"]}
+    assert sev["exposure"] == diff.CHANGE and sev["error"] == diff.CHANGE
+
+
+def test_protected_to_unverified_is_a_change_not_a_regression():
+    d = diff.diff_results([_r("a:443", exposure="PROTECTED")],
+                          [_r("a:443", exposure="EDGE_UNVERIFIED")])
+    assert d["regressions"] == 0
+    assert d["changed"][0]["changes"][0]["severity"] == diff.CHANGE
+
+
+def test_protected_to_direct_without_error_is_still_a_regression():
+    d = diff.diff_results([_r("a:443", exposure="PROTECTED")],
+                          [_r("a:443", vendor=None, state="UNKNOWN", exposure="DIRECT")])
+    assert d["regressions"] == 1
+
+
+def test_malformed_baseline_does_not_raise():
+    # a list of strings (e.g. a target-json file picked by mistake) must not crash
+    good = [_r("a:443")]
+    d = diff.diff_results(["a.example.com", "b.example.com", None], good)
+    assert d["added"] == ["a:443"] and d["removed"] == [] and d["regressions"] == 0
+    # a non-dict origin_candidate element must not crash either
+    bad = [{"hostport": "a:443", "exposure": {"origin_candidates": ["oops", {"name": "x"}]}}]
+    diff.diff_results([_r("a:443")], bad)  # no raise

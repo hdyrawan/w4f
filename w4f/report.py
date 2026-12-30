@@ -1413,7 +1413,8 @@ def fmt_diff(d: dict) -> str:
         lines.append(_wrap(entry["hostport"], _CYAN))
         for c in entry["changes"]:
             tag = c["severity"].upper() if c["severity"] == _D.REGRESSION else c["severity"]
-            arrow = f"{c.get('old')} → {c.get('new')}"
+            def _clip(v): return (str(v)[:57] + "…") if len(str(v)) > 58 else str(v)
+            arrow = f"{_clip(c.get('old'))} → {_clip(c.get('new'))}"
             lines.append("  " + _wrap(f"{tag:<11}{c['field']}: {arrow}",
                                       _DIFF_COLOR.get(c["severity"], "")))
     if not (d.get("added") or d.get("removed") or d.get("changed")):
