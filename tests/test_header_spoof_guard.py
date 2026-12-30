@@ -130,3 +130,15 @@ def test_header_only_origin_does_not_suppress_the_guard():
     r = _probe(NOT_A_CDN_IP, {"server": "cloudflare", "x-openresty": "1.21"})
     assert r["attribution"]["state"] == "UNKNOWN"
     assert r["attribution"]["header_mismatch"] == "cloudflare"
+
+
+def test_cloudfront_range_mismatch():
+    # CloudFront is ranges_complete (no customer BYOIP). A cloudfront header on
+    # a non-CloudFront public IP cannot be confirmed; a real in-range edge is.
+    CF_FRONT_IP = "13.32.0.5"   # inside CloudFront's 13.32.0.0/15
+    spoof = _probe(NOT_A_CDN_IP, {"server": "cloudfront", "x-amz-cf-id": "abc"})
+    assert spoof["attribution"]["state"] == "UNKNOWN"
+    assert spoof["attribution"]["header_mismatch"] == "aws-cloudfront"
+    real = _probe(CF_FRONT_IP, {"server": "cloudfront", "x-amz-cf-id": "abc"})
+    assert real["attribution"]["state"] == "ATTRIBUTED"
+    assert real["attribution"]["vendor"] == "aws-cloudfront"

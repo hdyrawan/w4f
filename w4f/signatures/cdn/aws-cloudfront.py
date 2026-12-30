@@ -1,7 +1,10 @@
 """aws-cloudfront — cdn vendor signature. See _template.py for the schema."""
 
 # nets: service CLOUDFRONT in ip-ranges.amazonaws.com/ip-ranges.json, collapsed (2026-12-30).
-VENDOR = {'name': 'aws-cloudfront', 'deployment': 'cloud',
+# ranges_complete: CloudFront serves only from AWS-owned CLOUDFRONT IPs (no
+# customer BYOIP), so this authoritative list is its full edge space — a
+# header-only match off these ranges cannot be confirmed as CloudFront.
+VENDOR = {'name': 'aws-cloudfront', 'deployment': 'cloud', 'ranges_complete': True,
  'headers': {'server': 'cloudfront',
              'x-amz-cf-id': None,
              'x-amz-cf-pop': None,

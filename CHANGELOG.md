@@ -16,6 +16,16 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.10.1] — unreleased
+
+### Changed
+- Extended the range-mismatch calibration to **AWS CloudFront** (`ranges_complete`):
+  CloudFront serves only from AWS-owned CLOUDFRONT IPs (no customer BYOIP), so
+  its authoritative published list is its complete edge space. A CloudFront
+  header on a public IP in none of those ranges is now `UNKNOWN`
+  (`CDN-UNVERIFIED`) rather than attributed. Even safer than the Cloudflare case
+  — CloudFront has no BYOIP exception.
+
 ## [0.10.0] — unreleased
 
 ### Changed
