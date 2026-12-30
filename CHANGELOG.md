@@ -16,6 +16,27 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.13.0] — unreleased
+
+### Added
+- **`deno-deploy`** (platform) — Deno Deploy's `Server: deployd`,
+  `x-deno-trace-id`, `cache-status: deno`, and `*.deno-cluster.net` nodes.
+
+### Fixed
+- **`belugacdn`** was incomplete — it keyed on `Server: Beluga` + a cookie, but
+  current builds answer `Server: NuCDN/<ver>` with `x-beluga-*` trace headers.
+  A BelugaCDN host on the NuCDN build now attributes instead of reading as
+  unknown edge. Server token stays boundary-anchored.
+- **`cloudbric`** (WAF) was block-page/`--verify` only — added its passive
+  `cbricdns.com` delegation CNAME (boundary-anchored), so a Cloudbric-fronted
+  host is identifiable without a probe.
+
+### Known limitation
+- A bot-manager (e.g. DataDome) behind a small header-only CDN (e.g. Azion) can
+  tie the CDN and read as UNKNOWN; behind a major CDN it is harmless (netblock
+  wins). Fails safe (never a misattribution). The add-on–role fix is designed
+  and recorded in AGENTS.md (known traps #11) but deliberately not yet shipped.
+
 ## [0.12.0] — unreleased
 
 ### Added

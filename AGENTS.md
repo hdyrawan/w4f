@@ -306,6 +306,24 @@ new output paths going through these.
     cannot catch this class of error — only a sweep against real traffic can,
     so validate an attribution/calibration change against a live diverse sweep
     (results stay OUT of this repo) before trusting it.
+11. **A bot-management vendor is an ADD-ON, not a rival to the CDN edge.**
+    `role_of()` maps every `deployment: cloud` vendor to the `edge` role, so a
+    bot-manager (datadome, perimeterx, kasada, …) competes for "the edge" with
+    the real CDN. Behind a MAJOR CDN this is harmless — the CDN wins on netblock
+    (30) vs the bot header (7). But when BOTH rest on a header only (a small CDN
+    such as Azion + DataDome, each 7), they tie, and the weak-close-call rule
+    (`AMBIGUITY_FLOOR`/`AMBIGUITY_MARGIN`) returns UNKNOWN — hiding a real
+    two-part stack (CDN edge + bot add-on). A sweep caught `azion.com` this way:
+    `azion` (CDN) and `datadome` (bot) both matched, result UNKNOWN. The failure
+    is SAFE (never a misattribution) but it under-reports. The fix (not yet
+    shipped, deliberately — it reaches headline output) is an `addon` treatment:
+    an `addon: true` flag on the bot signatures, excluded from `all_edges` so it
+    never ties-blocks an edge, surfaced in its own `addons` field (parallel to
+    `layers`), and allowed to be primary ONLY when no edge matched (so a
+    DataDome-only host still attributes to datadome). Do NOT shove add-ons into
+    `layers` (origin role) — that re-introduces the origin/edge conflation
+    `_split_related` exists to prevent. Document-only until it is worth the
+    report.py/metrics/csv surface; captured here so it is not re-discovered.
 
 ## Verification
 
