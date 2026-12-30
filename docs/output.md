@@ -161,6 +161,14 @@ sibling leaks the origin). An `origin_candidates` host also raises a
 `inconsistent` columns; in `--sarif` an `ORIGIN_EXPOSED` host also raises a
 `w4f/origin-exposed` finding.
 
+## HTML report
+
+`--html FILE` writes a self-contained HTML report — summary cards (protected /
+origin-exposed / inconsistent / cert-mismatch / errors), a findings section with
+the hosts that need a look (worst first), and the full host table. Inline CSS, no
+scripts, no external loads; every value from the remote host is HTML-escaped. A
+shareable deliverable for a report or a team channel.
+
 ## Metrics
 
 `--metrics FILE` writes Prometheus text — exposure counts by state,

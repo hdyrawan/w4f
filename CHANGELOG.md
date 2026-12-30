@@ -5,6 +5,15 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.9.0] — unreleased
+
+### Added
+- **HTML report** (`--html FILE`): a self-contained report — summary cards, a
+  findings section (origin-exposed, inconsistent, cert-mismatch, origin leads,
+  errors, worst first) and the full host table. Inline CSS, no scripts, no
+  external loads; all remote-derived text is HTML-escaped. A shareable
+  deliverable for a report or a channel.
+
 ## [0.8.0] — 2026-12-30
 
 ### Added

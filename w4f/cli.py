@@ -12,7 +12,7 @@ import time
 
 from w4f import __version__
 from w4f.banner import BANNER
-from w4f.report import (csv_doc, fmt_block, fmt_compact_block, fmt_rollup, metrics_doc,
+from w4f.report import (csv_doc, fmt_block, fmt_compact_block, fmt_rollup, html_doc, metrics_doc,
                         fmt_summary_table, md_doc, needs_detail_block,
                         sarif_doc)
 from w4f.scanner import probe_one, split_hostport
@@ -311,6 +311,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--target-csv", metavar="FILE",
                     help="CSV target list — uses the column named host/subdomain "
                          "when the first row is a header, else the first column")
+    ap.add_argument("--html", metavar="FILE",
+                    help="write a self-contained HTML report (summary cards, "
+                         "findings, and the host table) — a shareable deliverable")
     ap.add_argument("--metrics", metavar="FILE",
                     help="write Prometheus text (exposure counts, "
                          "edges, errors, and regressions with --baseline) for a "
@@ -558,6 +561,10 @@ def main(argv: list[str] | None = None) -> int:
         with open(args.sarif, "w", encoding="utf-8") as f:
             f.write(sarif_doc(results, tool_version=__version__))
         print(f"SARIF -> {args.sarif}", file=sys.stderr)
+    if args.html:
+        with open(args.html, "w", encoding="utf-8") as f:
+            f.write(html_doc(results, elapsed, tool_version=__version__))
+        print(f"HTML -> {args.html}", file=sys.stderr)
     if args.metrics:
         with open(args.metrics, "w", encoding="utf-8") as f:
             f.write(metrics_doc(results, regressions=baseline_reg_count))

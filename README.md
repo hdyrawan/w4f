@@ -80,6 +80,8 @@ w4f --target-file hosts.txt --quiet --json out.json
 w4f --target-file hosts.txt --delay 0.5      # slow down for large lists
 ```
 
+`--html report.html` writes a self-contained, shareable HTML report of a sweep.
+
 For continuous monitoring, `--baseline old.json` compares the scan against a
 previous `--json` and reports regressions — a WAF that disappeared, a host that
 became origin-exposed, a rotated certificate — exiting 3 when one is found.

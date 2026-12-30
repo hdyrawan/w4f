@@ -1510,3 +1510,161 @@ def metrics_doc(results: list[dict], regressions: int | None = None) -> str:
         metric("w4f_regressions",
                "Hosts whose protection regressed vs the baseline.", [([], regressions)])
     return "\n".join(out) + "\n"
+
+
+# ---------------------------------------------------------------------------
+# HTML report (--html) — a self-contained, shareable summary of a sweep.
+# ---------------------------------------------------------------------------
+
+_HTML_CSS = """
+:root{color-scheme:light dark}
+body{font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;
+ background:#0b0e14;color:#c9d1d9}
+.wrap{max-width:1100px;margin:0 auto;padding:24px}
+h1{font-size:20px;margin:0 0 4px} .sub{color:#8b949e;margin:0 0 20px;font-size:13px}
+.cards{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 22px}
+.card{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:12px 16px;min-width:96px}
+.card .n{font-size:22px;font-weight:600} .card .l{color:#8b949e;font-size:12px}
+.card.crit .n{color:#f85149} .card.warn .n{color:#d29922} .card.ok .n{color:#3fb950}
+h2{font-size:15px;margin:22px 0 8px;border-bottom:1px solid #30363d;padding-bottom:4px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #21262d;vertical-align:top}
+th{color:#8b949e;font-weight:600}
+.exp-PROTECTED{color:#3fb950}.exp-ORIGIN_EXPOSED{color:#f85149;font-weight:600}
+.exp-DIRECT{color:#d29922}.exp-EDGE_UNVERIFIED{color:#8b949e}.exp-UNKNOWN{color:#8b949e}
+.tag{display:inline-block;background:#21262d;border-radius:4px;padding:1px 6px;font-size:11px;margin-right:4px}
+.tag.crit{background:#3d1417;color:#f85149}.tag.warn{background:#3b2300;color:#d29922}
+.find td{background:#12161d}
+.foot{color:#8b949e;font-size:12px;margin-top:24px}
+code{background:#21262d;padding:1px 5px;border-radius:4px}
+"""
+
+
+def html_doc(results: list[dict], elapsed: float | None = None,
+             tool_version: str = "") -> str:
+    """A self-contained HTML report (inline CSS, no scripts, no external loads).
+
+    Everything from the remote host (host names, vendor names, cert names,
+    reasons) is HTML-escaped at render, on top of the control-char stripping the
+    parse path already applies. Safe to open in a browser or share.
+    """
+    import html as _html
+    from w4f import diff as _ignore_unused  # noqa: F401  (kept import graph stable)
+    from w4f import exposure as _EXP
+
+    def esc(v) -> str:
+        return _html.escape(str(v), quote=True)
+
+    exp = _EXP.summary(results)
+    n = len(results)
+    errors = sum(1 for r in results if r.get("error"))
+    exposed = exp.get("ORIGIN_EXPOSED", 0)
+    inconsistent = sum(1 for r in results if (r.get("exposure") or {}).get("inconsistent"))
+    mismatch = sum(1 for r in results if r.get("cert_mismatch"))
+    origin_c = sum(len((r.get("exposure") or {}).get("origin_candidates") or []) for r in results)
+
+    def card(label, value, cls=""):
+        return f'<div class="card {cls}"><div class="n">{value}</div><div class="l">{esc(label)}</div></div>'
+
+    cards = "".join([
+        card("hosts", n),
+        card("protected", exp.get("PROTECTED", 0), "ok"),
+        card("origin-exposed", exposed, "crit" if exposed else ""),
+        card("inconsistent", inconsistent, "warn" if inconsistent else ""),
+        card("cert mismatch", mismatch, "crit" if mismatch else ""),
+        card("origin leads", origin_c, "crit" if origin_c else ""),
+        card("errors", errors, "warn" if errors else ""),
+    ])
+
+    # Findings worth a human's eye, worst first.
+    findings = []
+    for r in sorted(results, key=lambda x: _risk_sort_key(x)):
+        tags = _finding_tags(r)
+        if not tags:
+            continue
+        findings.append(
+            f'<tr class="find"><td>{esc(_hp(r))}</td><td>{tags}</td>'
+            f'<td>{esc(_finding_detail(r))}</td></tr>')
+    findings_html = (
+        '<h2>Findings</h2><table><tr><th>Host</th><th>Flags</th><th>Detail</th></tr>'
+        + "".join(findings) + "</table>") if findings else ""
+
+    rows = []
+    for r in sorted(results, key=lambda x: x.get("hostport", "")):
+        att = _attribution(r)
+        edge = att.get("vendor") or att.get("state") or "-"
+        if origin_only(r):
+            edge = f"unknown ({(primary_match(r).get('vendor') or '?')})"
+        state = (r.get("exposure") or {}).get("exposure", "")
+        rows.append(
+            f'<tr><td>{esc(_hp(r))}</td><td>{esc(edge)}</td>'
+            f'<td class="exp-{esc(state)}">{esc(state)}</td>'
+            f'<td>{esc(((r.get("tls") or {}).get("cert") or {}).get("issuer_org") or "-")}</td></tr>')
+    table = ('<h2>All hosts</h2><table><tr><th>Host</th><th>Edge</th>'
+             '<th>Exposure</th><th>Cert issuer</th></tr>' + "".join(rows) + "</table>")
+
+    took = f" · {elapsed:.1f}s" if elapsed is not None else ""
+    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            f'<meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<title>w4f report</title><style>{_HTML_CSS}</style></head><body><div class="wrap">'
+            f'<h1>w4f report</h1><p class="sub">{n} hosts{took} · '
+            f'passive edge / exposure scan · w4f {esc(tool_version) or ""}</p>'
+            f'<div class="cards">{cards}</div>{findings_html}{table}'
+            f'<p class="foot">Passive scan (DNS + one TLS handshake + one GET). '
+            f'Exposure and origin findings are leads to verify, not guarantees.</p>'
+            f'</div></body></html>')
+
+
+def _risk_sort_key(r: dict):
+    exp = r.get("exposure") or {}
+    score = 0
+    if r.get("cert_mismatch") or exp.get("exposure") == "ORIGIN_EXPOSED" \
+            or exp.get("origin_candidates"):
+        score = 0
+    elif exp.get("inconsistent") or r.get("block") or r.get("interception"):
+        score = 1
+    elif r.get("error") or (r.get("tls") or {}).get("mtls"):
+        score = 2
+    else:
+        score = 3
+    return (score, r.get("hostport", ""))
+
+
+def _finding_tags(r: dict) -> str:
+    import html as _html
+    out = []
+    exp = r.get("exposure") or {}
+    if exp.get("exposure") == "ORIGIN_EXPOSED":
+        out.append('<span class="tag crit">ORIGIN-EXPOSED</span>')
+    if exp.get("origin_candidates"):
+        out.append(f'<span class="tag crit">ORIGIN-CAND {len(exp["origin_candidates"])}</span>')
+    if exp.get("inconsistent"):
+        out.append('<span class="tag warn">INCONSISTENT</span>')
+    if r.get("cert_mismatch"):
+        out.append('<span class="tag crit">CERT-MISMATCH</span>')
+    if (r.get("tls") or {}).get("mtls"):
+        out.append('<span class="tag">mTLS</span>')
+    if r.get("block"):
+        out.append('<span class="tag crit">BLOCK ' + _html.escape(str((r["block"] or {}).get("vendor", ""))) + '</span>')
+    if r.get("interception"):
+        out.append('<span class="tag crit">INTERCEPTED</span>')
+    if r.get("error"):
+        out.append('<span class="tag warn">ERROR</span>')
+    return "".join(out)
+
+
+def _finding_detail(r: dict) -> str:
+    exp = r.get("exposure") or {}
+    if exp.get("exposure") == "ORIGIN_EXPOSED":
+        return exp.get("reason", "")
+    if r.get("cert_mismatch"):
+        pf = ", ".join(r["cert_mismatch"].get("presented_for") or [])
+        return f"cert presented for: {pf}"
+    if exp.get("origin_candidates"):
+        c = exp["origin_candidates"][0]
+        return f"SAN sibling {c.get('name')} -> {', '.join(c.get('ips') or [])}"
+    if exp.get("inconsistent"):
+        return "a sibling is protected: " + ", ".join(exp.get("protected_siblings") or [])
+    if r.get("error"):
+        return str(r.get("error"))[:120]
+    return ""
