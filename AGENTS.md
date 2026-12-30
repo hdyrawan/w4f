@@ -310,12 +310,16 @@ new output paths going through these.
     `role_of()` maps every `deployment: cloud` vendor to the `edge` role, so a
     bot-manager (datadome, perimeterx, kasada, …) competes for "the edge" with
     the real CDN. Behind a MAJOR CDN this is harmless — the CDN wins on netblock
-    (30) vs the bot header (7). But when BOTH rest on a header only (a small CDN
-    such as Azion + DataDome, each 7), they tie, and the weak-close-call rule
+    (30) vs the bot header (7). But when BOTH rest on a header only, they fall
+    within the ambiguity margin, and the weak-close-call rule
     (`AMBIGUITY_FLOOR`/`AMBIGUITY_MARGIN`) returns UNKNOWN — hiding a real
     two-part stack (CDN edge + bot add-on). A sweep caught `azion.com` this way:
-    `azion` (CDN) and `datadome` (bot) both matched, result UNKNOWN. The failure
-    is SAFE (never a misattribution) but it under-reports. The fix (not yet
+    `datadome` (bot, 10 = header+cookie) and `azion` (CDN, 7 = header) both
+    matched, 10−7 ≤ margin and both below the floor, result UNKNOWN. That
+    specific host is now resolved by adding Azion's own delegation CNAME
+    (v0.13.0, score 20 > 10) — but the GENERAL class remains: any header-only CDN
+    plus a bot-manager still ties to UNKNOWN. The failure is SAFE (never a
+    misattribution) but it under-reports. The fix (not yet
     shipped, deliberately — it reaches headline output) is an `addon` treatment:
     an `addon: true` flag on the bot signatures, excluded from `all_edges` so it
     never ties-blocks an edge, surfaced in its own `addons` field (parallel to

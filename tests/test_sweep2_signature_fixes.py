@@ -49,3 +49,12 @@ def test_deno_deploy_matches():
 def test_deno_deploy_negative():
     assert "deno-deploy" not in _probe({"server": "nginx"})
     assert "deno-deploy" not in _probe({"cache-status": "hit"})  # generic cache-status
+
+
+# --- Azion: own delegation CNAME (resolves the azion+datadome tie on azion.com)
+def test_azion_cname_matches():
+    assert "azion" in _probe(cname=["32082s.ha.azioncdn.net"])
+
+
+def test_azion_cname_negative():
+    assert "azion" not in _probe(cname=["x.notazioncdn.net"])  # boundary-anchored

@@ -30,6 +30,9 @@ publish — see AGENTS.md).
 - **`cloudbric`** (WAF) was block-page/`--verify` only — added its passive
   `cbricdns.com` delegation CNAME (boundary-anchored), so a Cloudbric-fronted
   host is identifiable without a probe.
+- **`azion`** now also matches its own `azioncdn.net` delegation CNAME, not just
+  the `x-azion-*` headers — a CNAME-visible Azion host attributes even when a
+  co-located bot-manager header would otherwise tie it to UNKNOWN.
 
 ### Known limitation
 - A bot-manager (e.g. DataDome) behind a small header-only CDN (e.g. Azion) can
