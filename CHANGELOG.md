@@ -5,6 +5,28 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.2.0] — unreleased
+
+A minor-version bump for a new capability: w4f now reports **exposure**, not
+just attribution.
+
+### Added
+- **Exposure analysis** (`w4f/exposure.py`): for every host, whether the
+  detected edge is actually in the path — `PROTECTED`, `ORIGIN_EXPOSED`,
+  `EDGE_UNVERIFIED` or `DIRECT` — derived only from passive data (resolved IP
+  vs the vendor's published ranges, reverse DNS, certificate SANs). Across a
+  scanned set it flags hosts whose sibling is better protected (`inconsistent`),
+  and it surfaces sibling hostnames from the certificate's SAN list. Shown in
+  `--json`/`--csv`/`--sarif`, the table, the per-host block and the rollup; an
+  `ORIGIN_EXPOSED` host raises a dedicated `w4f/origin-exposed` SARIF finding
+  and sorts first. Calibrated to stay low-false-positive.
+- **Pipeline input**: stdin now accepts URLs and `httpx`/`subfinder` JSON lines,
+  not just bare hosts, so `subfinder -d x | httpx | w4f` works directly.
+- **Accuracy benchmark** (`scripts/benchmark.py`): runs the real pipeline over
+  a labelled synthetic corpus and reports state/vendor accuracy, macro
+  precision/recall, exposure accuracy, calibration and the false-positive rate.
+  A regression + calibration gate in CI, not a field-accuracy claim.
+
 ## [0.1.47] — 2026-12-30
 
 ### Added

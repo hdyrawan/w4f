@@ -4,13 +4,23 @@
 [![PyPI](https://img.shields.io/pypi/v/w4f)](https://pypi.org/project/w4f/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/hdyrawan/w4f/blob/main/LICENSE)
 
-w4f identifies the CDN, WAF or load balancer in front of a TLS host, and shows
-the evidence for each answer.
+w4f identifies the CDN, WAF or load balancer in front of a TLS host, shows the
+evidence for each answer, and says whether that edge is actually in the path or
+the origin is reachable around it.
 
-By default it is passive: DNS lookups, a TLS handshake, and an ordinary GET. It
-compares what comes back (IP ranges, certificate, CNAME, PTR, headers, cookies)
-with signatures for 121 products. When the evidence is thin or contradictory it
+By default it is passive: DNS lookups, a TLS handshake, and an ordinary GET —
+the same traffic a browser sends, so it is safe to run against production and
+other systems you are authorised to look at but not to probe. It compares what
+comes back (IP ranges, certificate, CNAME, PTR, headers, cookies) with
+signatures for 127 products. When the evidence is thin or contradictory it
 reports `UNKNOWN` or `AMBIGUOUS` instead of picking a name.
+
+**Why another one?** Most edge/WAF detectors stop at a name. w4f adds two
+things security engineers actually need: it tells you when a WAF is *advertised
+but bypassable* — the header says Cloudflare while the address is a raw origin —
+and it refuses to guess, reporting calibrated confidence and an honest `UNKNOWN`
+instead of a coin flip. Its accuracy is measured by a
+[reproducible benchmark](scripts/benchmark.py), not asserted.
 
 ```console
 $ w4f --target-file hosts.txt
@@ -50,7 +60,9 @@ the stronger results, so install them unless you can't.
 w4f --target api.example.com                 # one host; --target is repeatable
 w4f --target api.example.com:8443            # another port
 w4f --target-file hosts.txt                  # one host[:port] per line
-subfinder -d example.com -silent | w4f       # or read hosts from stdin
+subfinder -d example.com -silent | w4f       # read hosts from stdin
+subfinder -d example.com | httpx -silent | w4f   # or URLs from httpx
+cat httpx.jsonl | w4f                        # or httpx -json lines
 
 w4f --target api.example.com -v              # full evidence for every host
 w4f --target-file hosts.txt --quiet --json out.json
@@ -102,6 +114,41 @@ not a probability. Look at the basis first: a result based only on `http` or
 If the only match is a web server such as nginx, the `EDGE` column shows
 `unknown (nginx)`. No CDN or WAF was recognised, which doesn't mean there isn't
 one. The [attribution model][model] explains the rules in full.
+
+## Exposure: is the edge actually in the path?
+
+Naming the WAF is only half the question. For each host w4f also reports
+`exposure`, derived only from what the passive scan already collected (the
+resolved IP against the vendor's published ranges, reverse DNS, and the
+certificate's own SAN list):
+
+| Exposure | Meaning |
+|---|---|
+| `PROTECTED` | the address is inside the detected edge's published range |
+| `ORIGIN_EXPOSED` | the edge is claimed only by a spoofable header, but the address is a raw origin — the CDN/WAF may be bypassable |
+| `EDGE_UNVERIFIED` | an edge was named but the address can't be confirmed as its own; an honest unknown, not an accusation |
+| `DIRECT` | no edge recognised; the host answers directly |
+
+When several hosts share a domain, w4f flags the inconsistent ones — the apex
+behind the WAF while `api.` or `legacy.` hangs bare:
+
+```console
+$ subfinder -d example.com -silent | httpx -silent | w4f
+HOST                   EDGE          NOTES
+www.example.com:443    cloudflare    PROTECTED
+api.example.com:443    cloudflare    ORIGIN-EXPOSED  INCONSISTENT
+legacy.example.com:443 unknown       DIRECT  INCONSISTENT
+
+api.example.com:443
+  EDGE      cloudflare    LOW 7
+  EXPOSURE  ORIGIN EXPOSED — cloudflare is claimed only by a spoofable header,
+            but the address is a raw origin — the edge may be bypassable
+            INCONSISTENT — a sibling is protected: www.example.com
+```
+
+An `ORIGIN_EXPOSED` host is written as a `w4f/origin-exposed` finding in
+`--sarif`, so it drops straight into a code-scanning dashboard. Exposure is a
+lead to verify, never a guarantee — see the [output reference][output].
 
 ## Active checks
 
