@@ -60,7 +60,10 @@ It separates edge attributions into three buckets:
 ### Bringing your own independent signal
 
 The strongest check is to compare w4f's answer against who actually owns the
-resolved IP's network — an independent signal w4f did not use. w4f deliberately
+resolved IP's network — independent of w4f's header/cookie evidence (though for
+a netblock-backed verdict this overlaps what w4f already used, so the overall
+agreement figure is only a genuinely independent check on the WEAK-ONLY subset).
+w4f deliberately
 ships no way to look that up (that would be the third-party enrichment the
 non-goals rule out), so **you** supply it: a CSV of `ip,owner` lines you
 produced however you like (your own RDAP/whois queries, a BGP table, an internal

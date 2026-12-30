@@ -36,7 +36,6 @@ import json
 import sys
 
 STRONG = {"netblock", "cname", "cert", "ptr"}     # hard-to-spoof evidence classes
-WEAK = {"headers", "cookies"}                       # spoofable
 
 # owner-string substring -> coarse vendor family, for the optional --owners join.
 _OWNER_VENDOR = {
