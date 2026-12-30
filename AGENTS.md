@@ -288,6 +288,24 @@ new output paths going through these.
    edge (`eo-log-uuid`/`eo-cache-status` headers, `eo.dnse4.com` CNAME).
    When a sweep verdict contradicts an existing endpoint write-up, that is a
    tool gap to fix, not evidence to trust. Added v0.1.2.
+10. **A CDN's "published edge ranges" are NOT its complete serving set.**
+    The `ranges_complete` signature flag (cloudflare, fastly, aws-cloudfront)
+    arms the range-mismatch calibration: a match a complete-ranges vendor's own
+    network does not support cannot carry a confident attribution. The trap is
+    assuming the vendor serves ONLY from its published list. It does not —
+    Cloudflare BYOIP lets a customer announce its own IP range through
+    Cloudflare, and Fastly serves some partners (e.g. GitHub Pages) from the
+    partner's own range. A passive sweep caught v0.10.0 reporting
+    `CDN-UNVERIFIED` for both: genuine edges on IPs outside the published list.
+    The fix (v0.10.3): a real edge on an uncommon IP still answers with the
+    vendor's DISTINCTIVE operational header (`cf-ray`, `x-served-by`,
+    `x-amz-cf-id`), which a lazily-set `Server:` string does not — so the
+    calibration fires ONLY on a match resting on the generic `server` header
+    alone (no distinctive header, no cookie). Two lessons: never treat a
+    published range list as exhaustive of where a CDN serves, and a code review
+    cannot catch this class of error — only a sweep against real traffic can,
+    so validate an attribution/calibration change against a live diverse sweep
+    (results stay OUT of this repo) before trusting it.
 
 ## Verification
 
