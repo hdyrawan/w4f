@@ -16,6 +16,17 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.11.0] — unreleased
+
+### Added
+- **`github` signature** — GitHub's own serving platform (github.com), which a
+  passive sweep surfaced as "unknown edge". It carries `x-github-edge-region` /
+  `x-github-request-id` / `Server: GitHub.com`; because GitHub Pages (Fastly)
+  carries the same headers, `github` is modelled as an origin/platform — a layer
+  UNDER the Fastly edge on a Pages host, and the recognised platform on
+  github.com — gated on `x-github-edge-region` so it never fires on a bare
+  `Server: GitHub.com` echo. Separate from `github-pages`.
+
 ## [0.10.3] — 2026-12-30
 
 ### Fixed
