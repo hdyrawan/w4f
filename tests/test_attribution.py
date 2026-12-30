@@ -387,7 +387,7 @@ class TestMachineOutputs:
             _result([_match("cloudflare", 82, ["netblock", "cert"])])]))))
         assert rows[1][16] == ATT.STATE_ATTRIBUTED and rows[1][17] == "edge"
         # 0.2.0 appends exposure columns at the end, earlier indexes unmoved
-        assert CSV_HEADER[18:] == ["exposure", "inconsistent"]
+        assert CSV_HEADER[18:] == ["exposure", "inconsistent", "origin_candidates"]
 
     def test_sarif_files_interception_under_its_own_rule(self):
         import json
