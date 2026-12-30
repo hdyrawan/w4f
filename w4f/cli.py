@@ -259,7 +259,8 @@ def _risk_rank(r: dict) -> int:
     """
     from w4f.attribution import is_weak
     exp = r.get("exposure") or {}
-    if exp.get("exposure") == "ORIGIN_EXPOSED" or exp.get("inconsistent"):
+    if (exp.get("exposure") == "ORIGIN_EXPOSED" or exp.get("inconsistent")
+            or exp.get("origin_candidates")):
         return 0
     if r.get("error"):
         return 0
@@ -310,6 +311,12 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--target-csv", metavar="FILE",
                     help="CSV target list — uses the column named host/subdomain "
                          "when the first row is a header, else the first column")
+    ap.add_argument("--origins", action="store_true",
+                    help="OPT-IN passive origin discovery: resolve same-domain "
+                         "certificate SAN siblings via DNS and flag any that "
+                         "resolve to a raw origin (PTR) outside the edge range "
+                         "— a WAF-bypass lead. DNS only; the SAN hosts are "
+                         "never fetched.")
     ap.add_argument("--path", default="/", help="HTTP path to GET (default /)")
     ap.add_argument("--timeout", type=float, default=8.0,
                     help="connect/TLS/HTTP timeout per host (default 8s)")
@@ -472,6 +479,13 @@ def main(argv: list[str] | None = None) -> int:
     results.sort(key=lambda r: r["hostport"])
     from w4f import exposure
     exposure.annotate(results)
+    if args.origins:
+        from w4f import scanner
+        if not getattr(scanner, "HAVE_DNS", False):
+            print("warning: --origins needs dnspython for PTR lookups; without "
+                  "it no origin candidates can be confirmed", file=sys.stderr)
+        exposure.find_origin_candidates(results, scanner.resolve,
+                                        max_workers=args.workers)
 
     if not args.quiet:
         shown = display_order(results, args.sort)

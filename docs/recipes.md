@@ -24,6 +24,14 @@ jq -r '.[] | select(.exposure.exposure == "ORIGIN_EXPOSED")
   | [.hostport, .attribution.vendor, (.ips[0])] | @tsv' out.json
 ```
 
+Add `--origins` to also chase leaked origins from each certificate's SAN
+siblings (DNS only, same-domain only):
+
+```bash
+w4f --target-file scope.txt --origins --quiet --json out.json
+jq -r '.[] | .exposure.origin_candidates[]? | [.name, .ip] | @tsv' out.json
+```
+
 Or the inconsistently-protected ones — the apex is behind the WAF while a
 sibling hangs bare:
 

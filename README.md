@@ -162,6 +162,24 @@ An `ORIGIN_EXPOSED` host is written as a `w4f/origin-exposed` finding in
 `--sarif`, so it drops straight into a code-scanning dashboard. Exposure is a
 lead to verify, never a guarantee — see the [output reference][output].
 
+### Finding leaked origins passively (`--origins`)
+
+A certificate often vouches for sibling hostnames in its SAN. With `--origins`,
+w4f resolves the siblings that share the target's own domain (DNS only — it
+never fetches them) and flags any that resolve to a raw origin outside the edge
+range. That is a WAF-bypass lead the active origin-finders use Censys or Shodan
+for, found here from the certificate alone:
+
+```console
+$ w4f --target www.example.com --origins
+www.example.com:443   cloudflare   PROTECTED   ORIGIN-CAND 1
+  ORIGIN?   possible origin via SAN — api.example.com -> 203.0.113.9 (raw origin PTR, outside the edge range)
+```
+
+Only SAN names under the target's own registrable domain are ever resolved, so
+a shared CDN certificate's other customers are never touched. It is a lead to
+confirm, not a found origin.
+
 ## How it compares
 
 Most edge tools answer *"what WAF or CDN is this?"* w4f answers that too, but its

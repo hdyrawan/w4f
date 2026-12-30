@@ -5,6 +5,19 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.4.0] — unreleased
+
+### Added
+- **Passive origin discovery** (`--origins`, opt-in): resolves the certificate's
+  SAN siblings that share the target's own registrable domain (DNS only — the
+  siblings are never fetched) and flags any that resolve to a raw origin outside
+  every known edge range. A WAF-bypass lead the active origin-finders get from
+  Censys/Shodan, found here from the certificate alone. Reported in
+  `exposure.origin_candidates`, the table, the rollup, a `origin_candidates` CSV
+  column, and a `w4f/origin-candidate` SARIF finding. Only same-domain SAN names
+  are ever resolved, so a shared CDN certificate's other customers are never
+  touched. A lead to confirm, never a claimed origin.
+
 ## [0.3.0] — unreleased
 
 Adoption and distribution. No change to scan behaviour; this release makes w4f

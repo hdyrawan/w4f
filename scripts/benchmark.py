@@ -49,6 +49,11 @@ def run(case: dict) -> dict:
     r["verdict"] = fingerprint(r)
     r["attribution"] = attribute(r)
     r["exposure"] = assess(r)
+    # optional: resolve SAN siblings from a fixture map (never the network)
+    sibs = case.get("siblings")
+    if sibs:
+        from w4f.exposure import find_origin_candidates
+        find_origin_candidates([r], lambda n: sibs.get(n, {"ips": [], "ptr": []}))
     return r
 
 
@@ -89,6 +94,11 @@ def evaluate(cases: list[dict]) -> dict:
         if "exposure" in exp:
             exp_total += 1
             if r["exposure"]["exposure"] == exp["exposure"]:
+                exp_ok += 1
+        if "origin_candidates" in exp:
+            exp_total += 1
+            got = sorted(c["name"] for c in r["exposure"].get("origin_candidates") or [])
+            if got == sorted(exp["origin_candidates"]):
                 exp_ok += 1
 
     vendors = sorted(set(gold_by) | set(pred_by))

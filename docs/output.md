@@ -127,7 +127,23 @@ anything extra.
 
 `inconsistent` is set when a sibling under the same registrable domain is
 `PROTECTED` while this host is `ORIGIN_EXPOSED` or `DIRECT`; `protected_siblings`
-names a few of them. In `--csv` the state and the flag are the `exposure` and
+names a few of them.
+
+With `--origins`, w4f resolves the certificate's SAN siblings that share the
+target's registrable domain (DNS only — the siblings are never fetched) and
+records any that resolve to a raw origin outside every known edge range:
+
+```json
+"origin_candidates": [
+  {"name": "api.example.com", "ip": "203.0.113.9",
+   "why": "SAN sibling resolves outside any known edge range; PTR is a raw hosting origin"}
+]
+```
+
+This is a lead to verify, not a confirmed origin. A protected host can carry
+candidates — that is the headline case (the host is behind the WAF, but a
+sibling leaks the origin). An `origin_candidates` host also raises a
+`w4f/origin-candidate` SARIF finding. In `--csv` the state and the flag are the `exposure` and
 `inconsistent` columns; in `--sarif` an `ORIGIN_EXPOSED` host also raises a
 `w4f/origin-exposed` finding.
 

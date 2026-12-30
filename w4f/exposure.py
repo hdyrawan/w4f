@@ -73,6 +73,15 @@ def _ip_in_edge_range(result: dict, vendor: str) -> bool | None:
     return any(ip in n for n in nets for ip in ips if ip.version == n.version)
 
 
+def _ptr_is_origin(ptrs) -> bool:
+    """True when any PTR carries a known raw-hosting suffix (per-label match)."""
+    for p in ptrs or []:
+        p = str(p).lower().rstrip(".")
+        if any(p == s or p.endswith("." + s) for s in _ORIGIN_PTR):
+            return True
+    return False
+
+
 def _looks_like_origin(result: dict) -> bool:
     """The address is a raw compute/hosting origin: an origin-role signature
     matched it, or a PTR carries a known hosting suffix."""
@@ -81,11 +90,7 @@ def _looks_like_origin(result: dict) -> bool:
             # an origin server/stack was positively fingerprinted
             if set(m["categories"]) & {"netblock", "ptr", "cname"}:
                 return True
-    for p in result.get("ptr") or []:
-        p = p.lower().rstrip(".")
-        if any(p == s or p.endswith("." + s) for s in _ORIGIN_PTR):
-            return True
-    return False
+    return _ptr_is_origin(result.get("ptr"))
 
 
 def assess(result: dict) -> dict:
@@ -225,3 +230,131 @@ def summary(results: list[dict]) -> dict:
         s = (r.get("exposure") or {}).get("exposure", UNKNOWN)
         out[s] = out.get(s, 0) + 1
     return out
+
+
+# --- passive origin discovery via certificate SANs --------------------------
+#
+# A CDN-fronted host's certificate often lists sibling names in its SAN. Some
+# of those may resolve straight to a raw origin (outside every edge range, with
+# an origin PTR) — a WAF-bypass lead. Found passively from the cert already
+# fetched plus ordinary DNS of the SAN names; the SAN hosts are never fetched.
+# Competitors (CloudFlair, CloudFail) get this actively from Censys/Shodan.
+
+import re as _re
+
+_MAX_SIBLING_LOOKUPS = 10
+# a conservative hostname shape, to never feed a hostile cert string to DNS
+_HOSTNAME_RE = _re.compile(r"^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+$")
+
+
+def _ip_in_any_edge_range(addr) -> bool:
+    """True when an address is inside ANY CDN/WAF vendor's published range.
+
+    A SAN sibling behind a *different* CDN is protected elsewhere, not a raw
+    origin — so membership is checked against every vendor, not just the host's.
+    """
+    from w4f.vendors import VENDORS, vendor_nets
+    for name, rules in VENDORS.items():
+        if not rules.get("nets"):
+            continue
+        for net in vendor_nets(name):
+            if addr.version == net.version and addr in net:
+                return True
+    return False
+
+
+def resolvable_siblings(result: dict) -> list[str]:
+    """SAN names worth resolving for origin leads: under the target's own
+    registrable domain, not wildcards, validly shaped, deduped, capped, sorted.
+
+    The same-registrable-domain filter is the load-bearing guard: a shared CDN
+    certificate lists many unrelated customers, and resolving (or reporting)
+    those would both manufacture false exposure and leak a third party's origin.
+    """
+    cert = (result.get("tls") or {}).get("cert") or result.get("cert") or {}
+    san = cert.get("san")
+    raw = san if isinstance(san, list) else str(san or "").replace(" ", "").split(",")
+    host = (result.get("host") or "").lower().strip(".")
+    target_dom = registrable_domain(host)
+    out = []
+    for n in raw:
+        n = str(n).strip().lower().rstrip(".")
+        if not n or n.startswith("*.") or "*" in n:   # skip wildcards
+            continue
+        if n == host or n in out:
+            continue
+        if not _HOSTNAME_RE.match(n):
+            continue
+        if registrable_domain(n) != target_dom:       # only the target's own names
+            continue
+        out.append(n)
+    return sorted(out)[:_MAX_SIBLING_LOOKUPS]
+
+
+def origin_candidate(name: str, ips, ptrs) -> dict | None:
+    """Pure gate: is this resolved SAN sibling a raw-origin bypass lead?
+
+    Requires, for the SAME address: decidably outside EVERY known edge range,
+    AND an origin-looking PTR. "A different IP" alone never qualifies — the same
+    two-part standard (outside range AND raw origin) that gates ORIGIN_EXPOSED.
+    """
+    parsed = []
+    for ip in ips or []:
+        try:
+            parsed.append(ipaddress.ip_address(ip))
+        except ValueError:
+            pass
+    for addr in parsed:
+        if _ip_in_any_edge_range(addr):
+            continue
+        if _ptr_is_origin(ptrs):
+            return {"name": name, "ip": str(addr),
+                    "why": f"SAN sibling resolves outside any known edge range; "
+                           f"PTR is a raw hosting origin"}
+    return None
+
+
+def find_origin_candidates(results: list[dict], resolve, *, max_workers: int = 8) -> None:
+    """Sweep pass: resolve same-domain SAN siblings and record raw-origin leads.
+
+    ``resolve`` is injected (``scanner.resolve``) so this module does no I/O of
+    its own and stays testable without network. Each unique name is resolved at
+    most once across the whole sweep. Writes ``exposure.origin_candidates`` on
+    each host that has any; never changes the host's own exposure state.
+    """
+    import concurrent.futures as _cf
+
+    wanted: dict[str, list[dict]] = {}          # name -> the results that want it
+    for r in results:
+        for name in resolvable_siblings(r):
+            wanted.setdefault(name, []).append(r)
+    if not wanted:
+        return
+
+    def _lookup(name: str):
+        try:
+            d = resolve(name) or {}
+            return name, d.get("ips") or [], d.get("ptr") or []
+        except Exception:
+            return name, [], []
+
+    resolved: dict[str, dict | None] = {}
+    with _cf.ThreadPoolExecutor(max_workers=max(1, min(max_workers, len(wanted)))) as ex:
+        for name, ips, ptrs in ex.map(_lookup, list(wanted)):
+            resolved[name] = origin_candidate(name, ips, ptrs)
+
+    for name, cand in resolved.items():
+        if not cand:
+            continue
+        for r in wanted[name]:
+            exp = r.setdefault("exposure", assess(r))
+            exp.setdefault("origin_candidates", [])
+            if cand not in exp["origin_candidates"]:
+                exp["origin_candidates"].append(cand)
+
+
+__all__ = [
+    "PROTECTED", "ORIGIN_EXPOSED", "EDGE_UNVERIFIED", "DIRECT", "UNKNOWN", "ORDER",
+    "assess", "annotate", "summary", "sibling_names", "registrable_domain",
+    "resolvable_siblings", "origin_candidate", "find_origin_candidates",
+]

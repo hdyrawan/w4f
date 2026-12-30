@@ -422,6 +422,9 @@ def _flag_tokens(r: dict) -> list[tuple[str, str]]:
         out.append(("ORIGIN-EXPOSED", _CRIT))
     if (r.get("exposure") or {}).get("inconsistent"):
         out.append(("INCONSISTENT", _YELLOW))
+    _oc = (r.get("exposure") or {}).get("origin_candidates") or []
+    if _oc:
+        out.append((f"ORIGIN-CAND {len(_oc)}", _CRIT))
     if r.get("evidence_split"):
         out.append(("SPLIT-EVIDENCE", _YELLOW))
     if http.get("redirects"):
@@ -779,7 +782,8 @@ def needs_detail_block(r: dict) -> bool:
     if (r.get("tls") or {}).get("mtls"):
         return True
     exp = r.get("exposure") or {}
-    if exp.get("exposure") == "ORIGIN_EXPOSED" or exp.get("inconsistent"):
+    if (exp.get("exposure") == "ORIGIN_EXPOSED" or exp.get("inconsistent")
+            or exp.get("origin_candidates")):
         return True
     if any((a.get("score") or 0) >= ATT.MEDIUM_AT
            for a in (att.get("alternatives") or [])):
@@ -918,6 +922,10 @@ def _exposure_lines(r: dict) -> list[str]:
     if exp.get("inconsistent"):
         sibs = ", ".join(exp.get("protected_siblings") or [])
         out.append(_row2("", _wrap(f"INCONSISTENT — a sibling is protected: {sibs}", _YELLOW)))
+    for c in exp.get("origin_candidates") or []:
+        out.append(_row2("ORIGIN?", _wrap(
+            f"possible origin via SAN — {c.get('name')} -> {c.get('ip')} "
+            f"(raw origin PTR, outside the edge range)", _CRIT)))
     return out
 
 
@@ -985,7 +993,10 @@ def fmt_rollup(results: list[dict], elapsed: float | None = None) -> str:
     es = _EXP.summary(results)
     exposed = es.get(_EXP.ORIGIN_EXPOSED, 0)
     inconsistent = sum(1 for r in results if (r.get("exposure") or {}).get("inconsistent"))
+    candidates = sum(len((r.get("exposure") or {}).get("origin_candidates") or []) for r in results)
     bits = []
+    if candidates:
+        bits.append(_wrap(f"origin candidates {candidates}", _CRIT))
     if exposed:
         bits.append(_wrap(f"ORIGIN EXPOSED {exposed}", _CRIT))
     if inconsistent:
@@ -1111,6 +1122,8 @@ CSV_HEADER = [
     "role",
     # appended (0.2.0) — exposure state + whether a sibling is better protected
     "exposure", "inconsistent",
+    # appended (0.4.0) — count of SAN-derived raw-origin candidates (--origins)
+    "origin_candidates",
 ]
 
 
@@ -1162,6 +1175,7 @@ def csv_doc(results: list[dict]) -> str:
             _attribution(r).get("role") or "",
             (r.get("exposure") or {}).get("exposure", ""),
             bool((r.get("exposure") or {}).get("inconsistent")),
+            len((r.get("exposure") or {}).get("origin_candidates") or []),
         ]])
     return buf.getvalue()
 
@@ -1257,6 +1271,7 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
             "evidence": top.get("evidence", []) or [],
             "exposure": (r.get("exposure") or {}).get("exposure", ""),
             "inconsistent": bool((r.get("exposure") or {}).get("inconsistent")),
+            "origin_candidates": (r.get("exposure") or {}).get("origin_candidates") or [],
         }
 
         if _att.get("state") == ATT.STATE_INTERCEPTED:
@@ -1328,6 +1343,24 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
                 "ruleId": "w4f/origin-exposed",
                 "level": "warning",
                 "message": {"text": f"{host}: {_exp.get('reason', '')}"},
+                "locations": [{"physicalLocation": {
+                    "artifactLocation": {"uri": _sarif_uri(host, r.get("port"))},
+                    "region": {"startLine": 1}}}],
+                "properties": props,
+            })
+        _cands = _exp.get("origin_candidates") or []
+        if _cands:
+            _rule("w4f/origin-candidate", "origin-candidate",
+                  "a certificate SAN sibling resolves to a raw origin outside "
+                  "the edge range — a possible WAF-bypass lead (DNS only, the "
+                  "sibling was not fetched)", "warning")
+            _c0 = _cands[0]
+            _more = " (+%d more)" % (len(_cands) - 1) if len(_cands) > 1 else ""
+            sarif_results.append({
+                "ruleId": "w4f/origin-candidate",
+                "level": "warning",
+                "message": {"text": f"{host}: possible origin via SAN — "
+                                    f"{_c0.get('name')} -> {_c0.get('ip')}{_more}"},
                 "locations": [{"physicalLocation": {
                     "artifactLocation": {"uri": _sarif_uri(host, r.get("port"))},
                     "region": {"startLine": 1}}}],

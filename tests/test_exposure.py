@@ -115,3 +115,82 @@ def test_registry_and_multitenant_suffixes_are_never_siblings():
     # multi-tenant hosting suffixes too
     for suffix in ("herokuapp.com", "s3.amazonaws.com", "netlify.app", "myshopify.com"):
         assert EXP.registrable_domain(f"x.{suffix}") != EXP.registrable_domain(f"y.{suffix}")
+
+
+# --- passive origin discovery via certificate SANs --------------------------
+
+def _cert_host(san, headers=None, ips=None, host="www.example.com"):
+    r = _host(headers=headers or {"server": "cloudflare", "cf-ray": "a"},
+              ips=ips or ["104.16.0.10"], cert={"san": san})
+    r["host"] = host
+    return r
+
+
+def test_resolvable_siblings_filters_wildcards_and_other_domains():
+    r = _cert_host(["www.example.com", "api.example.com", "*.example.com",
+                    "mail.example.com", "unrelated.other.org", "bad host!"])
+    sibs = EXP.resolvable_siblings(r)
+    assert sibs == ["api.example.com", "mail.example.com"]   # sorted, own-domain, valid
+
+
+def test_resolvable_siblings_caps_lookups():
+    many = [f"h{i}.example.com" for i in range(50)]
+    assert len(EXP.resolvable_siblings(_cert_host(many))) == EXP._MAX_SIBLING_LOOKUPS
+
+
+@pytest.mark.parametrize("ips,ptrs,expected", [
+    (["203.0.113.9"], ["host.your-server.de"], True),      # raw origin PTR, outside range
+    (["104.16.0.10"], ["host.your-server.de"], False),     # inside a CDN range
+    (["203.0.113.9"], ["gw.example.net"], False),          # outside range but not origin PTR
+    (["2001:db8::1"], ["host.your-server.de"], True),      # a raw IPv6 origin is a real lead (origin PTR is the guard)
+    ([], [], False),
+])
+def test_origin_candidate_gate(ips, ptrs, expected):
+    got = EXP.origin_candidate("api.example.com", ips, ptrs)
+    assert (got is not None) == expected
+    if got:
+        assert got["name"] == "api.example.com" and got["ip"] == ips[0]
+
+
+def test_find_origin_candidates_dedupes_and_excludes_third_parties():
+    # two hosts share a cert that lists one leaking sibling + one unrelated domain
+    r1 = _cert_host(["www.example.com", "api.example.com", "unrelated.other.org"],
+                    host="www.example.com")
+    r2 = _cert_host(["shop.example.com", "api.example.com"], host="shop.example.com")
+    for r in (r1, r2):
+        r["verdict"] = fingerprint(r); r["attribution"] = attribute(r)
+    results = [r1, r2]
+    EXP.annotate(results)
+    calls = []
+
+    def resolve(name):
+        calls.append(name)
+        return {"api.example.com": {"ips": ["203.0.113.9"], "ptr": ["h.your-server.de"]}
+                }.get(name, {"ips": ["198.51.100.7"], "ptr": ["x.example.net"]})
+
+    EXP.find_origin_candidates(results, resolve)
+    # api.example.com resolved exactly once (sweep dedupe), third-party never resolved
+    assert calls.count("api.example.com") == 1
+    assert "unrelated.other.org" not in calls
+    # both hosts get the candidate; neither host's own state changes
+    for r in results:
+        assert [c["name"] for c in r["exposure"]["origin_candidates"]] == ["api.example.com"]
+        assert r["exposure"]["exposure"] == EXP.PROTECTED
+
+
+def test_find_origin_candidates_degrades_without_ptr():
+    # no dnspython => resolver returns IPs but no PTR => no candidate, no crash
+    r = _cert_host(["www.example.com", "api.example.com"])
+    r["verdict"] = fingerprint(r); r["attribution"] = attribute(r)
+    EXP.annotate([r])
+    EXP.find_origin_candidates([r], lambda n: {"ips": ["203.0.113.9"], "ptr": []})
+    assert not (r["exposure"].get("origin_candidates"))
+
+
+def test_find_origin_candidates_resolver_errors_are_swallowed():
+    r = _cert_host(["www.example.com", "api.example.com"])
+    r["verdict"] = fingerprint(r); r["attribution"] = attribute(r)
+    EXP.annotate([r])
+    def boom(name): raise RuntimeError("dns down")
+    EXP.find_origin_candidates([r], boom)   # must not raise
+    assert not (r["exposure"].get("origin_candidates"))
