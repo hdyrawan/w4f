@@ -80,7 +80,9 @@ documentation.
   `git tag v<version> && git push origin v<version>` — the workflow builds,
   tests, and publishes via OIDC (no token). Then create the GitHub Release
   (`gh release create v<version> --title ... --notes ...` from the CHANGELOG
-  entry) so the releases page matches PyPI.
+  entry) so the releases page matches PyPI. Attach the single-file build to that
+  release: `python scripts/build_pyz.py` then `gh release upload v<version>
+  dist/w4f.pyz`.
 - **Before ANY push (not just releases), verify the history is clean of
   target names.** This repo is public and code-only. Run the full-history
   grep over every commit's blobs AND commit messages — a name that only

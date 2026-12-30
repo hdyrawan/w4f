@@ -54,6 +54,17 @@ The `full` extra adds `cryptography` for certificate details and `dnspython` for
 CNAME and PTR lookups. w4f runs without them, but those signals drive most of
 the stronger results, so install them unless you can't.
 
+No Python environment to set up? Download a single self-contained file from the
+[releases page](https://github.com/hdyrawan/w4f/releases) and run it with any
+Python 3.10+:
+
+```bash
+python3 w4f.pyz --target example.com
+```
+
+The `.pyz` runs in stdlib-only mode (no certificate or DNS-alias signals);
+`pipx install "w4f[full]"` gives the complete signal set.
+
 ## Usage
 
 ```bash
