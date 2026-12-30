@@ -162,6 +162,37 @@ An `ORIGIN_EXPOSED` host is written as a `w4f/origin-exposed` finding in
 `--sarif`, so it drops straight into a code-scanning dashboard. Exposure is a
 lead to verify, never a guarantee — see the [output reference][output].
 
+## How it compares
+
+Most edge tools answer *"what WAF or CDN is this?"* w4f answers that too, but its
+focus is the question they leave out: *"is that edge actually in the path?"*
+
+| Tool | Probing | Primary question | Flags origin exposure |
+|---|---|---|---|
+| **w4f** | **passive** | which edge, and is it in the path | **yes, passively** |
+| wafw00f, whatwaf, identYwaf | active | which WAF | no |
+| httpx, cdncheck | passive lookup | which CDN/cloud owns the IP | no |
+| nuclei | active | templated detection | no |
+| Wappalyzer / wappalyzergo | passive | which technologies | no |
+| CloudFlair, CloudFail | active + third-party scan APIs | find the hidden origin IP | by a different method |
+
+Two honest distinctions:
+
+- The WAF fingerprinters probe with attack-shaped requests. w4f is passive, so it
+  is appropriate against production and other systems you are authorised to look
+  at but not to probe. `cdncheck` and `wappalyzergo` are passive too, but they
+  classify an address or list technologies — neither judges whether the origin is
+  reachable around the edge, or whether protection is consistent across a domain.
+- The origin-finders (CloudFlair, CloudFail) target the same bypass question, but
+  actively — querying Censys/Shodan-style internet-scan data and brute-forcing
+  DNS. w4f does not *find* a concealed origin; it flags *exposure* from what the
+  passive scan already sees, with no third-party data.
+
+What w4f is **not**: it does not carry the largest WAF table (wafw00f and
+identYwaf cover more), it does not suggest bypass tampers (whatwaf does), and it
+is not a single Go binary at httpx's throughput. Its niche is the passive
+discipline, the exposure engine, and calibrated, benchmarked confidence.
+
 ## Active checks
 
 Some WAFs, including FortiWeb, F5 ASM and AWS WAF, can look like an ordinary

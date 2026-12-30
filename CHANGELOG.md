@@ -5,6 +5,25 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.3.0] — unreleased
+
+Adoption and distribution. No change to scan behaviour; this release makes w4f
+easier to find, trust, adopt and run.
+
+### Added
+- **Single-file build** (`scripts/build_pyz.py`): a dependency-free `w4f.pyz`
+  that runs on any Python 3.10+ with no install (stdlib-only mode). Attached to
+  each GitHub release.
+- **Recipes** (`docs/recipes.md`): pipeline usage (`subfinder | httpx | w4f`),
+  exposure/bypass triage with jq, and SARIF for a code-scanning dashboard.
+- **Comparison** in the README with wafw00f, whatwaf, httpx, nuclei, cdncheck,
+  Wappalyzer and the origin-finders — honest about where w4f differs and where
+  those tools do more.
+- **Community health files**: CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, and issue
+  / pull-request templates.
+- Broader accuracy-benchmark corpus (more vendors and adversarial exposure
+  cases) and Changelog / Documentation links on the PyPI page.
+
 ## [0.2.0] — 2026-12-30
 
 A minor-version bump for a new capability: w4f now reports **exposure**, not
