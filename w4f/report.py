@@ -1549,7 +1549,6 @@ def html_doc(results: list[dict], elapsed: float | None = None,
     parse path already applies. Safe to open in a browser or share.
     """
     import html as _html
-    from w4f import diff as _ignore_unused  # noqa: F401  (kept import graph stable)
     from w4f import exposure as _EXP
 
     def esc(v) -> str:
