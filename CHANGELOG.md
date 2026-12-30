@@ -5,7 +5,7 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
-## [0.4.0] — unreleased
+## [0.4.0] — 2026-12-30
 
 ### Added
 - **Passive origin discovery** (`--origins`, opt-in): resolves the certificate's
