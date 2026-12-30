@@ -91,7 +91,7 @@ the cert carries no names). An affected host raises a `w4f/cert-mismatch` SARIF
 finding.
 
 ```json
-"cert_mismatch": {"host": "www.example.com", "presented_for": ["default.hoster.net", "*.hoster.net"]}
+"cert_mismatch": {"host": "www.example.com", "presented_for": ["default.example.net", "*.example.net"]}
 ```
 
 ## Errors

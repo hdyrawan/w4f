@@ -59,7 +59,7 @@ def _host(host, san):
 
 
 def test_report_surfaces_mismatch():
-    r = _host("www.example.com", "default.hoster.net")
+    r = _host("www.example.com", "default.example.net")
     assert r.get("cert_mismatch")
     assert "CERT-MISMATCH" in [t for t, _ in report._flag_tokens(r)]
     assert report.needs_detail_block(r)
