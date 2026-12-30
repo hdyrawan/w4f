@@ -240,6 +240,14 @@ new output paths going through these.
    not `info[0]` (the address-family enum). The enum crashes
    `" ".join(cname)` with `expected str instance, AddressFamily found` and the
    whole host is reported as failed.
+   It must ALSO pass `flags=socket.AI_CANONNAME`: without that flag `info[3]` is
+   always `""`, so degraded (no-dnspython) mode collects NO CNAME at all and
+   every CNAME signature is silently disabled. With it, getaddrinfo follows the
+   chain and returns the final canonical name (`www.prophaze.com` ->
+   `ddospro.kubewaf.com`). `.rstrip(".")` the result as cross-resolver trailing-
+   dot insurance (glibc adds none; match the dnspython path at line ~201), and
+   the matcher normalises (`cnames = " ".join(c.rstrip(".") ...)`) as defence in
+   depth against a `(?:\s|$)`-anchored rule missing a dotted value. Fixed v0.14.1.
 2. **h2 vs HTTP/1.1.** If the first handshake negotiates ALPN `h2`, sending an
    HTTP/1.1 request on that same socket gets a binary HTTP/2 frame back (reads
    as garbage). Do the GET over a **separate http/1.1-only ALPN connection**.

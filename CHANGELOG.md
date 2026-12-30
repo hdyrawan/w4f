@@ -16,6 +16,19 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.14.1] — unreleased
+
+### Fixed
+- **CNAME signatures silently disabled in stdlib-only (no-dnspython) mode.** The
+  `getaddrinfo` canonical-name fallback called `getaddrinfo` without
+  `AI_CANONNAME`, so `info[3]` was always empty and degraded mode collected NO
+  CNAME — every CNAME signature (github-pages and all the v0.12–0.14 delegation
+  domains) was silently inoperative without dnspython installed. Now passes
+  `AI_CANONNAME` (getaddrinfo returns the final canonical name, e.g.
+  `www.prophaze.com` -> `ddospro.kubewaf.com`), `rstrip`s the result as
+  cross-resolver insurance, and the matcher normalises trailing dots as defence
+  in depth.
+
 ## [0.14.0] — unreleased
 
 ### Added

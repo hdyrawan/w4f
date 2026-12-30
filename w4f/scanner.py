@@ -235,8 +235,14 @@ def resolve(host: str) -> dict:
         try:
             # getaddrinfo returns (family, type, proto, canonname, sockaddr);
             # only the canonical name is a string. info[0] is the AF enum.
-            for info in socket.getaddrinfo(host, None):
-                canon = info[3]
+            # AI_CANONNAME is REQUIRED: without it info[3] is "" and degraded
+            # (no-dnspython) mode collects NO CNAME at all, silently disabling
+            # every CNAME signature. With it, getaddrinfo follows the chain and
+            # returns the final canonical name (e.g. www.prophaze.com ->
+            # ddospro.kubewaf.com). rstrip the trailing dot some resolvers add,
+            # to match the dnspython path (line ~201).
+            for info in socket.getaddrinfo(host, None, flags=socket.AI_CANONNAME):
+                canon = (info[3] or "").rstrip(".")
                 if canon and canon not in out["cname"]:
                     out["cname"].append(canon)
         except Exception as e:
@@ -675,7 +681,7 @@ def fingerprint(result: dict) -> list[dict]:
         str(cert.get("issuer", "")), str(cert.get("issuer_org", "")),
         str(cert.get("subject", "")), str(cert.get("subject_org", "")),
     ]).lower()
-    cnames = " ".join(result.get("cname", [])).lower()
+    cnames = " ".join(c.rstrip(".") for c in result.get("cname", [])).lower()
     ptrs = " ".join(result.get("ptr", [])).lower()
     ips = []
     for ip in result.get("ips", []):
