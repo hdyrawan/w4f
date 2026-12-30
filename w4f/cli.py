@@ -159,17 +159,51 @@ def _load_targets_from_json(path: str) -> list[str]:
     return list(dict.fromkeys(h.lower() for h in hosts if h))
 
 
-def _read_host_lines(lines) -> list[str]:
-    """One host[:port] per line; blank lines and # comments ignored.
+def _host_from_token(tok: str) -> str | None:
+    """Pull a host[:port] out of a bare host, a URL, or a JSON line.
 
-    Shared by stdin and --target-file so both behave identically.
+    Lets w4f sit in the usual recon pipeline: `subfinder -d x | httpx | w4f`
+    (httpx prints URLs), `httpx -json | w4f` (one JSON object per line, with a
+    `url`/`host`/`input` field), or a plain host list — all on stdin.
+    """
+    tok = tok.strip()
+    if not tok or tok.startswith("#"):
+        return None
+    if tok[0] in "{[":                       # httpx -json / jsonl record
+        try:
+            obj = json.loads(tok)
+        except ValueError:
+            return None
+        if isinstance(obj, dict):
+            tok = str(obj.get("url") or obj.get("host") or obj.get("input")
+                      or obj.get("subdomain") or "").strip()
+        else:
+            return None
+        if not tok:
+            return None
+    if "://" in tok:                          # a URL
+        from urllib.parse import urlsplit
+        u = urlsplit(tok)
+        # only http(s) URLs yield a host; anything else (file://, gopher://…)
+        # is passed through unchanged so target validation rejects it loudly
+        if u.scheme in ("http", "https") and u.hostname:
+            if u.port and not (u.scheme == "https" and u.port == 443):
+                return f"{u.hostname}:{u.port}"
+            return u.hostname
+        return tok
+    return tok
+
+
+def _read_host_lines(lines) -> list[str]:
+    """Targets from a host list, URL list, or JSON lines (one per line).
+
+    Shared by stdin and --target-file. Blank lines and # comments are ignored.
     """
     hosts: list[str] = []
     for raw in lines:
-        ln = raw.strip()
-        if not ln or ln.startswith("#"):
-            continue
-        hosts.append(ln)
+        h = _host_from_token(raw)
+        if h:
+            hosts.append(h)
     return hosts
 
 

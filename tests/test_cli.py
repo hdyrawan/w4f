@@ -308,3 +308,33 @@ class TestThrottle:
 def pytest_raises_systemexit():
     import pytest
     return pytest.raises(SystemExit)
+
+
+class TestPipelineInput:
+    """stdin accepts bare hosts, URLs, and httpx/subfinder JSON lines."""
+
+    def test_url_and_json_lines_parse_to_hosts(self):
+        from w4f.cli import _read_host_lines
+        lines = [
+            "plain.example.com",
+            "https://www.example.com/path",
+            "https://api.example.com:8443/x",
+            "http://legacy.example.com",
+            '{"url":"https://cms.example.com","host":"cms.example.com"}',
+            '{"input":"sub.example.com"}',
+            "# comment",
+            "",
+        ]
+        assert _read_host_lines(lines) == [
+            "plain.example.com", "www.example.com", "api.example.com:8443",
+            "legacy.example.com", "cms.example.com", "sub.example.com"]
+
+    def test_default_https_port_is_dropped_but_other_ports_kept(self):
+        from w4f.cli import _host_from_token
+        assert _host_from_token("https://x.example.com:443/") == "x.example.com"
+        assert _host_from_token("https://x.example.com:9443/") == "x.example.com:9443"
+
+    def test_non_http_scheme_passes_through_to_validation(self):
+        from w4f.cli import _host_from_token
+        # not silently dropped here — the caller's validator rejects it loudly
+        assert _host_from_token("file:///etc/passwd") == "file:///etc/passwd"
