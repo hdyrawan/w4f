@@ -5,7 +5,7 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
-## [0.8.0] — unreleased
+## [0.8.0] — 2026-12-30
 
 ### Added
 - **Certificate-coverage check** (`cert_mismatch`): flags when the presented TLS
