@@ -1,0 +1,91 @@
+"""WAF/CDN/bot signatures added in 0.5.0 from vendor documentation.
+
+Passive signals are tested through fingerprint(); block-page (--verify) signals
+through match_block_page(). Hosts/markers here are generic, not scan results.
+"""
+
+import pytest
+
+from w4f.scanner import fingerprint, match_block_page, parse_http_response
+
+
+def _names(headers=None, cookies=None, cname=None):
+    r = {"host": "h", "hostport": "h:443", "port": 443, "ips": ["192.0.2.10"],
+         "cname": cname or [], "ptr": [], "error": None,
+         "tls": {"tls_version": "TLSv1.3", "mtls": False, "http": {
+             "status": "HTTP/1.1 200 OK", "headers": headers or {},
+             "set-cookie-list": cookies or []}}}
+    return [m["vendor"] for m in fingerprint(r)]
+
+
+def _block(body, status="HTTP/1.1 403 Forbidden"):
+    raw = f"{status}\r\nContent-Type: text/html\r\n\r\n".encode() + body.encode()
+    p = parse_http_response(raw)
+    return match_block_page(p["title"], p["head_text"], p["body_text"], p["status"])
+
+
+# --- passive positives ------------------------------------------------------
+
+@pytest.mark.parametrize("vendor,kw", [
+    ("comodo-cwatch", {"headers": {"server": "Protected by COMODO WAF"}}),
+    ("nsfocus", {"headers": {"server": "NSFocus"}}),
+    ("belugacdn", {"headers": {"server": "Beluga"}}),
+    ("belugacdn", {"cookies": ["beluga_request_trail=abc; path=/"]}),
+    ("queue-it", {"cookies": ["QueueITAccepted-SDFrts345E-V3_ev1=x; path=/"]}),
+    ("queue-it", {"cname": ["abc.queue-it.net"]}),
+    ("chaitin-safeline", {"cookies": ["sl-session=abc; path=/"]}),
+    ("dotdefender", {"headers": {"x-dotdefender-denied": "1"}}),
+    ("airlock", {"cookies": ["al_sess=abc; path=/"]}),
+    ("imunify360", {"headers": {"server": "imunify360-webshield"}}),
+])
+def test_passive_positive(vendor, kw):
+    assert vendor in _names(**kw)
+
+
+# --- passive negatives (look-alikes / generic) ------------------------------
+
+@pytest.mark.parametrize("vendor,kw", [
+    ("comodo-cwatch", {"headers": {"server": "nginx"}}),
+    ("nsfocus", {"headers": {"server": "focus-engine"}}),
+    ("belugacdn", {"headers": {"server": "Beluga-proxy-2"}}),      # anchored ^beluga$
+    ("queue-it", {"cname": ["queue-it.net.evil.com"]}),
+    ("queue-it", {"cookies": ["notQueueITAccepted=x"]}),
+    ("airlock", {"cookies": ["album=x"]}),                          # not ^al_sess=
+    ("dotdefender", {"headers": {"x-request-id": "abc"}}),
+])
+def test_passive_negative(vendor, kw):
+    assert vendor not in _names(**kw)
+
+
+# --- block-page (--verify) positives ----------------------------------------
+
+@pytest.mark.parametrize("vendor,body", [
+    ("imunify360", "<html>Powered by Imunify360</html>"),
+    ("chaitin-safeline", "<html>Request blocked by Chaitin SafeLine Web Application Firewall</html>"),
+    ("dotdefender", "<html>dotDefender Blocked Your Request</html>"),
+    ("airlock", "<html>The server detected a syntax error in your request.</html>"),
+    ("nemesida", "<html>Access to the site is blocked. Nemesida WAF</html>"),
+    ("threatx", "<html>Forbidden - ID: 0123456789abcdef0123456789abcdef</html>"),
+    ("cloudbric", "<html>Your request was blocked by Cloudbric</html>"),
+    ("bitninja", "<html>Security check by BitNinja</html>"),
+    ("distil", "<html><form id='distilCaptchaForm'></form></html>"),
+])
+def test_block_positive(vendor, body):
+    got = _block(body)
+    assert got and got["vendor"] == vendor
+
+
+# --- block-page negatives ---------------------------------------------------
+
+def test_block_negative_healthy_body():
+    assert _block("<html><body>Welcome to our shop</body></html>", "HTTP/1.1 200 OK") is None
+
+
+def test_threatx_does_not_fire_on_generic_request_id_header():
+    # X-Request-Id is generic (Rails/Envoy/Heroku); must not imply ThreatX
+    assert "threatx" not in _names(headers={"x-request-id": "abc"})
+
+
+def test_distil_is_an_imperva_product_not_a_rival_edge():
+    from w4f.vendors import VENDORS
+    assert VENDORS["distil"].get("product_of") == ["imperva"]

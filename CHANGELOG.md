@@ -5,6 +5,16 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.5.0] — unreleased
+
+### Added
+- 13 WAF/CDN/bot signatures from vendor documentation, closing part of the
+  detection-breadth gap. Passive: Comodo cWatch, NSFOCUS, BelugaCDN, Queue-it,
+  Imunify360, Chaitin SafeLine, dotDefender, Ergon Airlock. Block-page
+  (`--verify`): Nemesida, ThreatX, Cloudbric, BitNinja, and Imperva/Distil bot
+  protection. Each with a positive and a negative test; generic signals the
+  vendors share (e.g. ThreatX's `X-Request-Id`) are deliberately not used.
+
 ## [0.4.0] — 2026-12-30
 
 ### Added
