@@ -167,10 +167,30 @@ _SLD_MARKERS = frozenset((
 
 # Suffixes under which each name is a SEPARATE registrant or tenant, so they
 # must never become a shared group key — otherwise unrelated organisations
-# (different banks under India's bank.in registry, different tenants on a
-# hosting platform) would be called each other's "siblings". A curated set, not
-# a public-suffix list; it only needs the multi-tenant suffixes a marker rule
-# cannot infer. The structural rules above handle the generic ccTLD cases.
+# (different banks under India's bank.in registry, different ministries under a
+# government suffix, different tenants on a hosting platform) would be called
+# each other's "siblings". A curated set, NOT a full public-suffix list: it
+# covers the registry, government/geographic and multi-tenant suffixes a marker
+# rule cannot infer. Because it is curated, a sibling under an unusual
+# multi-level suffix not listed here can still be over-included — see
+# registrable_domain's note. The structural rules above handle generic ccTLDs.
+_GOV_GEO_SUFFIX = frozenset(
+    # Canada: federal + every provincial second level
+    [f"{p}.ca" for p in ("gc", "nl", "ns", "pe", "nb", "qc", "on", "mb",
+                          "sk", "ab", "bc", "nt", "nu", "yk")]
+    # Austria: government and the common second levels
+    + ["gv.at", "co.at", "or.at", "ac.at", "priv.at"]
+    # Japan: the 47 geographic (prefecture) second levels
+    + [f"{p}.jp" for p in (
+        "hokkaido", "aomori", "iwate", "miyagi", "akita", "yamagata",
+        "fukushima", "ibaraki", "tochigi", "gunma", "saitama", "chiba",
+        "tokyo", "kanagawa", "niigata", "toyama", "ishikawa", "fukui",
+        "yamanashi", "nagano", "gifu", "shizuoka", "aichi", "mie", "shiga",
+        "kyoto", "osaka", "hyogo", "nara", "wakayama", "tottori", "shimane",
+        "okayama", "hiroshima", "yamaguchi", "tokushima", "kagawa", "ehime",
+        "kochi", "fukuoka", "saga", "nagasaki", "kumamoto", "oita",
+        "miyazaki", "kagoshima", "okinawa")]
+)
 _SHARED_SUFFIX = frozenset((
     "bank.in", "ltd.uk", "plc.uk",
     "s3.amazonaws.com", "herokuapp.com", "herokudns.com", "azurewebsites.net",
@@ -179,15 +199,23 @@ _SHARED_SUFFIX = frozenset((
     "firebaseapp.com", "netlify.app", "vercel.app", "onrender.com",
     "up.railway.app", "fly.dev", "myshopify.com", "wixsite.com", "webflow.io",
     "pantheonsite.io", "wpengine.com", "cdn.hstgr.net",
-))
+)) | _GOV_GEO_SUFFIX
 
 
 def registrable_domain(host: str) -> str:
     """Best-effort registrable domain (example.co.uk, not www.example.co.uk).
 
-    Falls toward keeping hosts separate: a bare public suffix, or a multi-tenant
-    suffix in ``_SHARED_SUFFIX``, never becomes a group key — so unrelated orgs
-    under gov.br / edu.sg / bank.in / a hosting platform are not merged.
+    Falls toward keeping hosts separate: a bare public suffix, or a registry /
+    government / multi-tenant suffix in ``_SHARED_SUFFIX``, never becomes a group
+    key — so unrelated orgs under gov.br / edu.sg / bank.in / gc.ca / a hosting
+    platform are not merged.
+
+    This is a curated heuristic, **not** a full public-suffix list. It covers the
+    commercial and the common government/geographic multi-level suffixes, but a
+    host under an unusual multi-level suffix not in the tables could still share
+    a key with a formally distinct registrant. Callers that act on the result
+    (``find_origin_candidates`` resolves same-key siblings) must treat it as a
+    lead to verify, never a guarantee of common ownership.
     """
     labels = (host or "").lower().strip(".").split(".")
     if len(labels) < 2:
@@ -294,9 +322,18 @@ def resolvable_siblings(result: dict) -> list[str]:
 def origin_candidate(name: str, ips, ptrs) -> dict | None:
     """Pure gate: is this resolved SAN sibling a raw-origin bypass lead?
 
-    Requires, for the SAME address: decidably outside EVERY known edge range,
-    AND an origin-looking PTR. "A different IP" alone never qualifies — the same
-    two-part standard (outside range AND raw origin) that gates ORIGIN_EXPOSED.
+    Fires only when the name BOTH resolves to one or more addresses outside
+    EVERY known edge range AND its reverse DNS carries a raw-hosting origin
+    suffix. "A different IP" alone never qualifies — the same two-part standard
+    (outside range AND raw origin) that gates ORIGIN_EXPOSED.
+
+    The finding is name-level: ``scanner.resolve`` returns one flat PTR list for
+    a name, not a PTR per address, so the origin PTR is attributed to the name,
+    and every out-of-range address the name resolves to is reported in ``ips``
+    (the human confirms which one is the origin). For IPv6 this PTR requirement
+    is load-bearing: edge IPv6 coverage is thin, so an out-of-table IPv6 counts
+    as "outside range", and only the origin PTR separates a real origin from a
+    CDN whose v6 range w4f simply lacks (a CDN edge never has a hosting PTR).
     """
     parsed = []
     for ip in ips or []:
@@ -304,13 +341,11 @@ def origin_candidate(name: str, ips, ptrs) -> dict | None:
             parsed.append(ipaddress.ip_address(ip))
         except ValueError:
             pass
-    for addr in parsed:
-        if _ip_in_any_edge_range(addr):
-            continue
-        if _ptr_is_origin(ptrs):
-            return {"name": name, "ip": str(addr),
-                    "why": f"SAN sibling resolves outside any known edge range; "
-                           f"PTR is a raw hosting origin"}
+    outside = [str(a) for a in parsed if not _ip_in_any_edge_range(a)]
+    if outside and _ptr_is_origin(ptrs):
+        return {"name": name, "ips": outside,
+                "why": "SAN sibling resolves outside any known edge range and its "
+                       "reverse DNS is a raw hosting origin"}
     return None
 
 
@@ -326,6 +361,10 @@ def find_origin_candidates(results: list[dict], resolve, *, max_workers: int = 8
 
     wanted: dict[str, list[dict]] = {}          # name -> the results that want it
     for r in results:
+        # an intercepted host's cert may be the middlebox's, not the target's —
+        # its SANs are not the target's siblings
+        if r.get("interception"):
+            continue
         for name in resolvable_siblings(r):
             wanted.setdefault(name, []).append(r)
     if not wanted:

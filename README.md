@@ -176,9 +176,9 @@ www.example.com:443   cloudflare   PROTECTED   ORIGIN-CAND 1
   ORIGIN?   possible origin via SAN — api.example.com -> 203.0.113.9 (raw origin PTR, outside the edge range)
 ```
 
-Only SAN names under the target's own registrable domain are ever resolved, so
-a shared CDN certificate's other customers are never touched. It is a lead to
-confirm, not a found origin.
+Only SAN names that share the target's own registrable domain are ever resolved
+(by a curated heuristic, so a shared CDN certificate's other customers are never
+touched). It is a lead to confirm, not a found origin.
 
 ## How it compares
 

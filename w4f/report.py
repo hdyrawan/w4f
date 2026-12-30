@@ -923,8 +923,9 @@ def _exposure_lines(r: dict) -> list[str]:
         sibs = ", ".join(exp.get("protected_siblings") or [])
         out.append(_row2("", _wrap(f"INCONSISTENT — a sibling is protected: {sibs}", _YELLOW)))
     for c in exp.get("origin_candidates") or []:
+        ips = ", ".join(c.get("ips") or [])
         out.append(_row2("ORIGIN?", _wrap(
-            f"possible origin via SAN — {c.get('name')} -> {c.get('ip')} "
+            f"possible origin via SAN — {c.get('name')} -> {ips} "
             f"(raw origin PTR, outside the edge range)", _CRIT)))
     return out
 
@@ -1355,12 +1356,13 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
                   "the edge range — a possible WAF-bypass lead (DNS only, the "
                   "sibling was not fetched)", "warning")
             _c0 = _cands[0]
+            _c0ip = (_c0.get("ips") or ["?"])[0]
             _more = " (+%d more)" % (len(_cands) - 1) if len(_cands) > 1 else ""
             sarif_results.append({
                 "ruleId": "w4f/origin-candidate",
                 "level": "warning",
                 "message": {"text": f"{host}: possible origin via SAN — "
-                                    f"{_c0.get('name')} -> {_c0.get('ip')}{_more}"},
+                                    f"{_c0.get('name')} -> {_c0ip}{_more}"},
                 "locations": [{"physicalLocation": {
                     "artifactLocation": {"uri": _sarif_uri(host, r.get("port"))},
                     "region": {"startLine": 1}}}],

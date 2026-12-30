@@ -149,7 +149,7 @@ def test_origin_candidate_gate(ips, ptrs, expected):
     got = EXP.origin_candidate("api.example.com", ips, ptrs)
     assert (got is not None) == expected
     if got:
-        assert got["name"] == "api.example.com" and got["ip"] == ips[0]
+        assert got["name"] == "api.example.com" and ips[0] in got["ips"]
 
 
 def test_find_origin_candidates_dedupes_and_excludes_third_parties():

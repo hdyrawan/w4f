@@ -135,8 +135,8 @@ records any that resolve to a raw origin outside every known edge range:
 
 ```json
 "origin_candidates": [
-  {"name": "api.example.com", "ip": "203.0.113.9",
-   "why": "SAN sibling resolves outside any known edge range; PTR is a raw hosting origin"}
+  {"name": "api.example.com", "ips": ["203.0.113.9"],
+   "why": "SAN sibling resolves outside any known edge range and its reverse DNS is a raw hosting origin"}
 ]
 ```
 
