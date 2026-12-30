@@ -5,7 +5,7 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
-## [0.2.0] — unreleased
+## [0.2.0] — 2026-12-30
 
 A minor-version bump for a new capability: w4f now reports **exposure**, not
 just attribution.
