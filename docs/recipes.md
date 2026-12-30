@@ -78,6 +78,12 @@ w4f --target-file scope.txt --quiet --json new.json --baseline last.json || noti
 mv new.json last.json
 ```
 
+Emit metrics for a dashboard at the same time, then alert on the Prometheus side:
+
+```bash
+w4f --target-file scope.txt --quiet --json new.json --baseline last.json --metrics /var/lib/node_exporter/w4f.prom
+```
+
 ## Confirm a silent WAF (authorised targets only)
 
 Some WAFs look like an ordinary server until something is blocked. `--verify`

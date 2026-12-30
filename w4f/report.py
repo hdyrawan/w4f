@@ -1420,3 +1420,67 @@ def fmt_diff(d: dict) -> str:
     if not (d.get("added") or d.get("removed") or d.get("changed")):
         lines.append(_row("", _wrap("no changes", _DIM)))
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Metrics (--metrics) — Prometheus/OpenMetrics text, for a textfile collector.
+# ---------------------------------------------------------------------------
+
+def _metric_label(v: str) -> str:
+    """Escape a Prometheus label value (backslash, quote, newline)."""
+    return str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
+
+
+def metrics_doc(results: list[dict], regressions: int | None = None) -> str:
+    """Prometheus text-exposition metrics for a scan.
+
+    Written to a file with --metrics; drop it where a node_exporter textfile
+    collector (or any Prometheus scrape of a file) can read it, to dashboard and
+    alert on exposure over time. Pairs with --baseline (the `w4f_regressions`
+    series). Label cardinality is bounded by the signature table and the fixed
+    exposure states.
+    """
+    from w4f import exposure as _EXP
+    from w4f.report import origin_only, primary_match   # local, avoid cycle churn
+
+    n = len(results)
+    exp = _EXP.summary(results)
+    errors = sum(1 for r in results if r.get("error"))
+    mtls = sum(1 for r in results if (r.get("tls") or {}).get("mtls"))
+    inconsistent = sum(1 for r in results if (r.get("exposure") or {}).get("inconsistent"))
+    candidates = sum(len((r.get("exposure") or {}).get("origin_candidates") or [])
+                     for r in results)
+    edges: dict[str, int] = {}
+    for r in results:
+        if r.get("verdict") and not origin_only(r):
+            v = primary_match(r).get("vendor")
+            if v:
+                edges[v] = edges.get(v, 0) + 1
+
+    out: list[str] = []
+
+    def metric(name, help_text, mtype, samples):
+        out.append(f"# HELP {name} {help_text}")
+        out.append(f"# TYPE {name} {mtype}")
+        for labels, value in samples:
+            lbl = ("{" + ",".join(f'{k}="{_metric_label(v)}"' for k, v in labels) + "}") if labels else ""
+            out.append(f"{name}{lbl} {value}")
+
+    metric("w4f_hosts_total", "Hosts scanned.", "gauge", [([], n)])
+    metric("w4f_errors_total", "Hosts that could not be scanned.", "gauge", [([], errors)])
+    metric("w4f_mtls_total", "Hosts demanding a client certificate.", "gauge", [([], mtls)])
+    metric("w4f_exposure", "Hosts by exposure state.", "gauge",
+           [([("state", s)], exp.get(s, 0)) for s in
+            ("PROTECTED", "EDGE_UNVERIFIED", "DIRECT", "ORIGIN_EXPOSED", "UNKNOWN")])
+    metric("w4f_inconsistent_total",
+           "Hosts protected inconsistently from a sibling.", "gauge", [([], inconsistent)])
+    metric("w4f_origin_candidates_total",
+           "SAN-derived raw-origin leads found (--origins).", "gauge", [([], candidates)])
+    if edges:
+        metric("w4f_edge", "Hosts by detected edge vendor.", "gauge",
+               [([("vendor", v)], c) for v, c in sorted(edges.items())])
+    if regressions is not None:
+        metric("w4f_regressions_total",
+               "Hosts whose protection regressed vs the baseline.", "gauge",
+               [([], regressions)])
+    return "\n".join(out) + "\n"

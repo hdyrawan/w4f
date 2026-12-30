@@ -12,7 +12,7 @@ import time
 
 from w4f import __version__
 from w4f.banner import BANNER
-from w4f.report import (csv_doc, fmt_block, fmt_compact_block, fmt_rollup,
+from w4f.report import (csv_doc, fmt_block, fmt_compact_block, fmt_rollup, metrics_doc,
                         fmt_summary_table, md_doc, needs_detail_block,
                         sarif_doc)
 from w4f.scanner import probe_one, split_hostport
@@ -311,6 +311,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--target-csv", metavar="FILE",
                     help="CSV target list — uses the column named host/subdomain "
                          "when the first row is a header, else the first column")
+    ap.add_argument("--metrics", metavar="FILE",
+                    help="write Prometheus/OpenMetrics text (exposure counts, "
+                         "edges, errors, and regressions with --baseline) for a "
+                         "textfile collector — dashboard and alert on exposure "
+                         "over time")
     ap.add_argument("--baseline", metavar="FILE",
                     help="compare this scan against a previous --json file and "
                          "print what changed (a WAF that disappeared, a host "
@@ -518,6 +523,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Baseline diff: compare this scan with a previous --json file.
     baseline_regressions = False
+    baseline_reg_count = None
     if args.baseline:
         try:
             with open(args.baseline, encoding="utf-8") as f:
@@ -531,6 +537,7 @@ def main(argv: list[str] | None = None) -> int:
             from w4f.report import fmt_diff
             d = _diff.diff_results(old, results)
             baseline_regressions = _diff.has_regressions(d)
+            baseline_reg_count = d["regressions"]
             if not args.quiet:
                 print(fmt_diff(d))
                 print()
@@ -551,6 +558,10 @@ def main(argv: list[str] | None = None) -> int:
         with open(args.sarif, "w", encoding="utf-8") as f:
             f.write(sarif_doc(results, tool_version=__version__))
         print(f"SARIF -> {args.sarif}", file=sys.stderr)
+    if args.metrics:
+        with open(args.metrics, "w", encoding="utf-8") as f:
+            f.write(metrics_doc(results, regressions=baseline_reg_count))
+        print(f"METRICS -> {args.metrics}", file=sys.stderr)
 
     # A host that failed is a real failure: signal it so scripts can tell
     # "all clean" from "some hosts errored" without parsing the JSON.

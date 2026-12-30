@@ -147,6 +147,14 @@ sibling leaks the origin). An `origin_candidates` host also raises a
 `inconsistent` columns; in `--sarif` an `ORIGIN_EXPOSED` host also raises a
 `w4f/origin-exposed` finding.
 
+## Metrics
+
+`--metrics FILE` writes Prometheus/OpenMetrics text — exposure counts by state,
+hosts by edge vendor, errors, mTLS, inconsistent/origin-candidate counts, and
+(with `--baseline`) `w4f_regressions_total`. Point a node_exporter textfile
+collector at it, or scrape the file, to dashboard and alert on exposure over
+time.
+
 ## Exit codes
 
 | Code | Meaning |
