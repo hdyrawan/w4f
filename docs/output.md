@@ -154,6 +154,7 @@ sibling leaks the origin). An `origin_candidates` host also raises a
 | 0 | every host was scanned |
 | 1 | at least one host had an error; results are still written |
 | 2 | invalid options, no targets, or an unreadable target file |
+| 3 | `--baseline` only: the scan is clean but a host regressed vs the baseline |
 
 ## Examples
 

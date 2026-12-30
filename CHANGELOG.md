@@ -5,6 +5,16 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.6.0] — unreleased
+
+### Added
+- **Baseline diff / monitoring** (`--baseline FILE`): compare a scan against a
+  previous `--json` and report what changed — an edge that disappeared, a host
+  that became `ORIGIN_EXPOSED` or inconsistent, a new leaked-origin candidate, a
+  cert/SPKI rotation. Exposure regressions are called out, and the run exits 3
+  when any host regressed, so a scheduled scan can alert without parsing output.
+  Pure functions in `w4f/diff.py`; no new I/O beyond reading the baseline file.
+
 ## [0.5.0] — 2026-12-30
 
 ### Added

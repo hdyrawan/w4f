@@ -80,6 +80,10 @@ w4f --target-file hosts.txt --quiet --json out.json
 w4f --target-file hosts.txt --delay 0.5      # slow down for large lists
 ```
 
+For continuous monitoring, `--baseline old.json` compares the scan against a
+previous `--json` and reports regressions — a WAF that disappeared, a host that
+became origin-exposed, a rotated certificate — exiting 3 when one is found.
+
 Results can also be written as CSV, Markdown or SARIF. `w4f --help` lists every
 option, and the [output reference][output] covers the JSON fields, error classes
 and exit codes.

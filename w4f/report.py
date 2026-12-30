@@ -1385,3 +1385,37 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
         "version": _SARIF_VERSION,
         "runs": [run],
     }, indent=2)
+
+
+# ---------------------------------------------------------------------------
+# Baseline diff (--baseline) — what changed since a previous scan.
+# ---------------------------------------------------------------------------
+
+_DIFF_COLOR = {"regression": _CRIT, "change": _YELLOW, "info": _DIM}
+
+
+def fmt_diff(d: dict) -> str:
+    """Render a diff_results() dict: regressions first, then other changes."""
+    from w4f import diff as _D
+    lines: list[str] = []
+    reg = d.get("regressions", 0)
+    head = f"changes since baseline — {reg} regression{'' if reg == 1 else 's'}"
+    width = min(_term_width() or 72, 72)
+    lines.append(_wrap("── " + head + " " + "─" * max(0, width - len(head) - 4),
+                       _CRIT if reg else _DIM))
+    if d.get("added"):
+        lines.append(_row("new", f"{len(d['added'])}  ({', '.join(d['added'][:4])}"
+                          + (f", +{len(d['added']) - 4}" if len(d['added']) > 4 else "") + ")"))
+    if d.get("removed"):
+        lines.append(_row("gone", f"{len(d['removed'])}  ({', '.join(d['removed'][:4])}"
+                          + (f", +{len(d['removed']) - 4}" if len(d['removed']) > 4 else "") + ")"))
+    for entry in d.get("changed") or []:
+        lines.append(_wrap(entry["hostport"], _CYAN))
+        for c in entry["changes"]:
+            tag = c["severity"].upper() if c["severity"] == _D.REGRESSION else c["severity"]
+            arrow = f"{c.get('old')} → {c.get('new')}"
+            lines.append("  " + _wrap(f"{tag:<11}{c['field']}: {arrow}",
+                                      _DIFF_COLOR.get(c["severity"], "")))
+    if not (d.get("added") or d.get("removed") or d.get("changed")):
+        lines.append(_row("", _wrap("no changes", _DIM)))
+    return "\n".join(lines)

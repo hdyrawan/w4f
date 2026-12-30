@@ -311,6 +311,12 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--target-csv", metavar="FILE",
                     help="CSV target list — uses the column named host/subdomain "
                          "when the first row is a header, else the first column")
+    ap.add_argument("--baseline", metavar="FILE",
+                    help="compare this scan against a previous --json file and "
+                         "print what changed (a WAF that disappeared, a host "
+                         "that became origin-exposed, a cert that rotated). For "
+                         "continuous monitoring: scan on a schedule, keep the "
+                         "last --json, and watch the regressions.")
     ap.add_argument("--origins", action="store_true",
                     help="OPT-IN passive origin discovery: resolve same-domain "
                          "certificate SAN siblings via DNS and flag any that "
@@ -510,6 +516,25 @@ def main(argv: list[str] | None = None) -> int:
             print(fmt_rollup(results, elapsed))
             print()
 
+    # Baseline diff: compare this scan with a previous --json file.
+    baseline_regressions = False
+    if args.baseline:
+        try:
+            with open(args.baseline, encoding="utf-8") as f:
+                old = json.load(f)
+        except (OSError, ValueError) as e:
+            print(f"warning: --baseline {args.baseline!r} not read ({e}); "
+                  f"skipping diff", file=sys.stderr)
+            old = None
+        if isinstance(old, list):
+            from w4f import diff as _diff
+            from w4f.report import fmt_diff
+            d = _diff.diff_results(old, results)
+            baseline_regressions = _diff.has_regressions(d)
+            if not args.quiet:
+                print(fmt_diff(d))
+                print()
+
     if args.json:
         with open(args.json, "w") as f:
             json.dump(results, f, indent=2, default=str)
@@ -531,6 +556,10 @@ def main(argv: list[str] | None = None) -> int:
     # "all clean" from "some hosts errored" without parsing the JSON.
     if any(r.get("error") for r in results):
         return 1
+    # Exit 3 lets a scheduled run alert on a protection regression vs the
+    # baseline without parsing the diff (only ever returned with --baseline).
+    if baseline_regressions:
+        return 3
     return 0
 
 

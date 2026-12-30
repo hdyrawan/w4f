@@ -66,6 +66,18 @@ w4f --target-file scope.txt --quiet --sarif w4f.sarif
 
 `ORIGIN_EXPOSED` hosts become `w4f/origin-exposed` findings.
 
+## Watch for protection regressions (continuous monitoring)
+
+Scan on a schedule, keep the last run, and alert when a host's protection drops
+— a WAF that vanished, a host that became reachable around its edge, a cert that
+rotated. `--baseline` compares against a previous `--json` and exits 3 on a
+regression:
+
+```bash
+w4f --target-file scope.txt --quiet --json new.json --baseline last.json || notify "w4f: protection regressed"
+mv new.json last.json
+```
+
 ## Confirm a silent WAF (authorised targets only)
 
 Some WAFs look like an ordinary server until something is blocked. `--verify`

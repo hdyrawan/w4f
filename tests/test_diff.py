@@ -1,0 +1,85 @@
+"""Baseline diff: detect protection regressions between two scans."""
+
+from w4f import diff
+
+
+def _r(hostport, vendor="cloudflare", state="ATTRIBUTED", exposure="PROTECTED",
+       spki="aaaa", inconsistent=False, origin_candidates=None, mtls=False, error=None):
+    return {"hostport": hostport, "mtls": mtls, "error": error,
+            "attribution": {"state": state, "vendor": vendor},
+            "exposure": {"exposure": exposure, "inconsistent": inconsistent,
+                         "origin_candidates": origin_candidates or []},
+            "tls": {"cert": {"spki_sha256": spki}}}
+
+
+def test_added_and_removed_hosts():
+    old = [_r("a:443"), _r("b:443")]
+    new = [_r("b:443"), _r("c:443")]
+    d = diff.diff_results(old, new)
+    assert d["added"] == ["c:443"] and d["removed"] == ["a:443"]
+
+
+def test_exposure_regression_is_flagged():
+    d = diff.diff_results([_r("a:443", exposure="PROTECTED")],
+                          [_r("a:443", exposure="ORIGIN_EXPOSED")])
+    ch = d["changed"][0]["changes"]
+    assert d["regressions"] == 1
+    assert any(c["field"] == "exposure" and c["severity"] == diff.REGRESSION for c in ch)
+
+
+def test_exposure_improvement_is_a_change_not_a_regression():
+    d = diff.diff_results([_r("a:443", exposure="ORIGIN_EXPOSED")],
+                          [_r("a:443", exposure="PROTECTED")])
+    assert d["regressions"] == 0
+    assert d["changed"][0]["changes"][0]["severity"] == diff.CHANGE
+
+
+def test_edge_vendor_change_is_a_change():
+    d = diff.diff_results([_r("a:443", vendor="cloudflare")],
+                          [_r("a:443", vendor="akamai")])
+    assert d["regressions"] == 0
+    assert d["changed"][0]["changes"][0]["field"] == "edge"
+
+
+def test_new_origin_candidate_and_inconsistent_are_regressions():
+    old = [_r("a:443")]
+    new = [_r("a:443", inconsistent=True,
+              origin_candidates=[{"name": "api.example.com", "ips": ["203.0.113.9"]}])]
+    d = diff.diff_results(old, new)
+    fields = {c["field"] for c in d["changed"][0]["changes"]}
+    assert "origin_candidate" in fields and "inconsistent" in fields
+    assert d["regressions"] == 1
+    assert diff.has_regressions(d)
+
+
+def test_cert_rotation_is_info_only():
+    d = diff.diff_results([_r("a:443", spki="aaaa")], [_r("a:443", spki="bbbb")])
+    assert d["regressions"] == 0
+    assert d["changed"][0]["changes"][0] == {
+        "field": "spki", "severity": diff.INFO, "old": "aaaa…", "new": "bbbb…"}
+
+
+def test_mtls_and_error_transitions():
+    d = diff.diff_results([_r("a:443")], [_r("a:443", mtls=True, error="timeout")])
+    fields = {c["field"] for c in d["changed"][0]["changes"]}
+    assert {"mtls", "error"} <= fields
+
+
+def test_identical_scans_have_no_changes():
+    d = diff.diff_results([_r("a:443")], [_r("a:443")])
+    assert d == {"added": [], "removed": [], "changed": [], "regressions": 0}
+
+
+def test_cli_exit_3_on_regression(tmp_path, monkeypatch):
+    # end-to-end: a baseline file + a scan whose host regressed -> exit 3
+    import json
+    from w4f import cli, scanner
+    baseline = tmp_path / "base.json"
+    baseline.write_text(json.dumps([_r("www.example.com:443", exposure="PROTECTED")]))
+
+    def fake_probe(hostport, *a, **k):
+        return _r("www.example.com:443", exposure="ORIGIN_EXPOSED")
+    monkeypatch.setattr(cli, "probe_one", fake_probe)
+    rc = cli.main(["--target", "www.example.com", "--quiet",
+                   "--baseline", str(baseline)])
+    assert rc == 3
