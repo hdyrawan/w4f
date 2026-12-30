@@ -175,8 +175,11 @@ def _host_from_token(tok: str) -> str | None:
         except ValueError:
             return None
         if isinstance(obj, dict):
-            tok = str(obj.get("url") or obj.get("host") or obj.get("input")
-                      or obj.get("subdomain") or "").strip()
+            field = (obj.get("url") or obj.get("host") or obj.get("input")
+                     or obj.get("subdomain"))
+            if not isinstance(field, str):
+                return None          # a missing or non-string field is not a host
+            tok = field.strip()
         else:
             return None
         if not tok:
@@ -188,7 +191,8 @@ def _host_from_token(tok: str) -> str | None:
         # is passed through unchanged so target validation rejects it loudly
         if u.scheme in ("http", "https") and u.hostname:
             if u.port and not (u.scheme == "https" and u.port == 443):
-                return f"{u.hostname}:{u.port}"
+                host = f"[{u.hostname}]" if ":" in u.hostname else u.hostname
+                return f"{host}:{u.port}"
             return u.hostname
         return tok
     return tok

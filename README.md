@@ -19,8 +19,8 @@ reports `UNKNOWN` or `AMBIGUOUS` instead of picking a name.
 things security engineers actually need: it tells you when a WAF is *advertised
 but bypassable* — the header says Cloudflare while the address is a raw origin —
 and it refuses to guess, reporting calibrated confidence and an honest `UNKNOWN`
-instead of a coin flip. Its accuracy is measured by a
-[reproducible benchmark](scripts/benchmark.py), not asserted.
+instead of a coin flip. Its behaviour is checked against a
+[reproducible benchmark](scripts/benchmark.py) in CI.
 
 ```console
 $ w4f --target-file hosts.txt

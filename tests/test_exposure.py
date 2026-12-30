@@ -71,3 +71,36 @@ def test_sibling_names_from_cert_san_passively():
 def test_known_hosting_ptrs_count_as_origin(ptr_suffix):
     assert _state(headers=CF_HDRS, ips=["203.0.113.9"],
                   ptr=[f"host.{ptr_suffix}"]) == EXP.ORIGIN_EXPOSED
+
+
+# --- review regressions: calibration must not misfire -----------------------
+
+def test_cross_host_grouping_never_merges_unrelated_orgs():
+    # two unrelated orgs under gov.br must not be called INCONSISTENT
+    a = _host(headers=CF_HDRS, ips=[CF_IP]); a["host"] = "www.ministry-a.gov.br"
+    b = _host(headers={"server": "nginx"}, ips=["203.0.113.9"]); b["host"] = "portal.b.gov.br"
+    EXP.annotate([a, b])
+    assert not b["exposure"].get("inconsistent")
+    assert EXP.registrable_domain("www.ministry-a.gov.br") != EXP.registrable_domain("portal.b.gov.br")
+
+
+def test_cross_host_grouping_does_flag_true_siblings():
+    a = _host(headers=CF_HDRS, ips=[CF_IP]); a["host"] = "www.bank.co.id"
+    b = _host(headers={"server": "nginx"}, ips=["203.0.113.9"]); b["host"] = "vpn.bank.co.id"
+    EXP.annotate([a, b])
+    assert b["exposure"]["inconsistent"] and "www.bank.co.id" in b["exposure"]["protected_siblings"]
+
+
+def test_ipv6_only_host_vs_ipv4_only_vendor_is_not_exposed():
+    # vercel publishes only IPv4 ranges; an IPv6-only vercel host is undecidable,
+    # never a false ORIGIN_EXPOSED even with an origin-looking PTR
+    assert _state(headers={"server": "Vercel", "x-vercel-id": "a"},
+                  ips=["2001:db8::1"], ptr=["host.your-server.de"]) == EXP.EDGE_UNVERIFIED
+
+
+def test_origin_ptr_matches_suffix_not_substring():
+    # "home.pl" must not match mid-hostname
+    assert _state(headers=CF_HDRS, ips=["203.0.113.9"],
+                  ptr=["x.myhome.plaza.com"]) == EXP.EDGE_UNVERIFIED
+    assert _state(headers=CF_HDRS, ips=["203.0.113.9"],
+                  ptr=["mail.home.pl"]) == EXP.ORIGIN_EXPOSED

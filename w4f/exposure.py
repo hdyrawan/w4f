@@ -35,8 +35,9 @@ _ORIGIN_PTR = (
     "compute.amazonaws.com", "compute-1.amazonaws.com", "your-server.de",
     "secureserver.net", "ovh.net", "ovh.ca", "vultrusercontent.com",
     "googleusercontent.com", "cloudwaysapps.com", "contabo.net",
-    "hetzner.com", "digitalocean.com", "linode.com", "members.linode.com",
-    "kasserver.com", "hostinger", "ispgateway.de", "rzone.de", "home.pl",
+    "clients.your-server.de", "static.hetzner.com", "linodeusercontent.com",
+    "digitalocean.com", "linode.com", "members.linode.com",
+    "kasserver.com", "ispgateway.de", "rzone.de", "home.pl",
 )
 
 
@@ -60,7 +61,11 @@ def _ip_in_edge_range(result: dict, vendor: str) -> bool | None:
     ips = _ips(result)
     if not ips:
         return None
-    return any(ip in n for n in nets for ip in ips)
+    # cannot decide membership across address families (e.g. an IPv6-only host
+    # against a vendor that publishes only IPv4 ranges) — say so, don't say "no"
+    if not ({ip.version for ip in ips} & {n.version for n in nets}):
+        return None
+    return any(ip in n for n in nets for ip in ips if ip.version == n.version)
 
 
 def _looks_like_origin(result: dict) -> bool:
@@ -71,8 +76,11 @@ def _looks_like_origin(result: dict) -> bool:
             # an origin server/stack was positively fingerprinted
             if set(m["categories"]) & {"netblock", "ptr", "cname"}:
                 return True
-    ptrs = " ".join(result.get("ptr") or []).lower()
-    return any(s in ptrs for s in _ORIGIN_PTR)
+    for p in result.get("ptr") or []:
+        p = p.lower().rstrip(".")
+        if any(p == s or p.endswith("." + s) for s in _ORIGIN_PTR):
+            return True
+    return False
 
 
 def assess(result: dict) -> dict:
@@ -136,24 +144,28 @@ def sibling_names(result: dict) -> list[str]:
 # States ordered by how much they should draw a human's eye.
 ORDER = {ORIGIN_EXPOSED: 0, EDGE_UNVERIFIED: 1, DIRECT: 2, PROTECTED: 3, UNKNOWN: 4}
 
-# Multi-label public suffixes needed to find the registrable domain without a
-# full public-suffix list (a static table, not third-party data). Covers the
-# common two-level ccTLDs; anything else falls back to the last two labels.
-_TWO_LEVEL = frozenset((
-    "co.uk", "org.uk", "ac.uk", "gov.uk", "co.id", "or.id", "go.id", "ac.id",
-    "com.au", "net.au", "org.au", "gov.au", "co.jp", "or.jp", "ne.jp", "go.jp",
-    "com.sg", "com.my", "com.vn", "com.br", "com.cn", "com.hk", "com.tw",
-    "co.kr", "co.za", "co.in", "co.th", "com.tr", "com.mx", "com.ar", "co.nz",
-    "com.ph", "com.pk", "com.bd", "com.eg", "com.sa", "com.ng", "com.ua",
+# Second-level-domain markers that signal a two-level public suffix (co.uk,
+# gov.br, edu.sg, com.au, ne.jp, …) without a full public-suffix list — a static
+# table, not third-party data. When the second-to-last label is one of these the
+# registrable domain needs three labels, so unrelated organisations under the
+# same ccTLD suffix are never collapsed into one group. Grouping errs toward
+# splitting (never accusing) rather than merging.
+_SLD_MARKERS = frozenset((
+    "co", "com", "net", "org", "gov", "edu", "ac", "or", "go", "ne", "mil",
+    "gob", "govt", "gen", "sch", "nic", "res", "web", "biz", "info", "gouv",
 ))
 
 
 def registrable_domain(host: str) -> str:
-    """Best-effort registrable domain (example.co.uk, not www.example.co.uk)."""
+    """Best-effort registrable domain (example.co.uk, not www.example.co.uk).
+
+    Falls toward keeping hosts separate: a bare public suffix never becomes a
+    group key, so unrelated orgs under gov.br / edu.sg are not merged.
+    """
     labels = (host or "").lower().strip(".").split(".")
     if len(labels) < 2:
         return host or ""
-    if len(labels) >= 3 and ".".join(labels[-2:]) in _TWO_LEVEL:
+    if len(labels) >= 3 and labels[-2] in _SLD_MARKERS:
         return ".".join(labels[-3:])
     return ".".join(labels[-2:])
 
