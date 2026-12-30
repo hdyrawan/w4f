@@ -16,7 +16,7 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
-## [0.10.2] — unreleased
+## [0.10.2] — 2026-12-30
 
 ### Changed
 - Surface the range-mismatch calibration in every output, not just the console:
