@@ -5,6 +5,23 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.1.47] — unreleased
+
+### Added
+- Six signatures seen across the financial sector: **F5 Distributed Cloud**
+  (`volt-adc` / `x-volterra-location` / `*.ves.io`, previously mislabelled as
+  on-prem `f5`), **Radware Cloud** (`*.radwarecloud.net`, delivered via
+  CloudFront), **Hostinger** (`hcdn` / `x-hcdn-*` / `*.cdn.hstgr.net`),
+  **HiNet CDN** (Chunghwa Telecom; `*.cdn.hinet.net`), **Indusface AppTrana**
+  (`*.induscdn.com`) and **SiteGuard** (`*.waf.siteguardcloud.net`).
+
+### Fixed
+- `Server: rdwr` (shared by Radware's on-prem Alteon/AppWall) now maps to the
+  on-prem `radware` signature; Radware Cloud requires the `radwarecloud.net`
+  CNAME, so an on-prem appliance is no longer reported as the cloud WAF.
+- `imperva` also matches `x-cdn: Imperva` (newer deployments) alongside `incap`.
+- `wedos` also matches its `x-protected-by: WEDOS` header.
+
 ## [0.1.46] — 2026-12-30
 
 ### Added

@@ -9,7 +9,7 @@ Public API:
 
 from __future__ import annotations
 
-__version__ = "0.1.46"
+__version__ = "0.1.47"
 
 __all__ = ["fingerprint_host"]
 
