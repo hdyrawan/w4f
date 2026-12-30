@@ -11,6 +11,7 @@ import ssl
 from datetime import datetime, timezone
 
 from w4f.attribution import attribute
+from w4f.exposure import assess as _exposure_assess
 
 log = logging.getLogger(__name__)
 
@@ -1111,6 +1112,7 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
             result["error_class"] = resolved.get("dns_error") or "dns-error"
             result["dns_error_detail"] = resolved.get("dns_error_detail")
             result["attribution"] = attribute(result)
+            result["exposure"] = _exposure_assess(result)
             return result
         tls = tls_probe(host, port, path, timeout, do_http)
         result["tls"] = tls
@@ -1230,4 +1232,5 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
     # unaffected. Runs even on the failure path so an errored host still
     # reports whatever independent evidence survived.
     result["attribution"] = attribute(result)
+    result["exposure"] = _exposure_assess(result)
     return result

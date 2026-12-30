@@ -417,6 +417,11 @@ def _flag_tokens(r: dict) -> list[tuple[str, str]]:
         out.append((f"ERR {r['error']}".rstrip(), _CRIT))
     if r.get("interception"):
         out.append(("INTERCEPTED", _CRIT))
+    exp = (r.get("exposure") or {}).get("exposure")
+    if exp == "ORIGIN_EXPOSED":
+        out.append(("ORIGIN-EXPOSED", _CRIT))
+    if (r.get("exposure") or {}).get("inconsistent"):
+        out.append(("INCONSISTENT", _YELLOW))
     if r.get("evidence_split"):
         out.append(("SPLIT-EVIDENCE", _YELLOW))
     if http.get("redirects"):
@@ -739,6 +744,7 @@ def fmt_compact_block(r: dict) -> str:
     if att.get("error"):
         # evidence survived a failed probe — show both, not one or the other
         lines.append(_row2("error", _wrap(str(att["error"])[:80], _CRIT)))
+    lines.extend(_exposure_lines(r))
     return "\n".join(lines)
 
 
@@ -771,6 +777,9 @@ def needs_detail_block(r: dict) -> bool:
     if r.get("error") or r.get("block") or r.get("interception"):
         return True
     if (r.get("tls") or {}).get("mtls"):
+        return True
+    exp = r.get("exposure") or {}
+    if exp.get("exposure") == "ORIGIN_EXPOSED" or exp.get("inconsistent"):
         return True
     if any((a.get("score") or 0) >= ATT.MEDIUM_AT
            for a in (att.get("alternatives") or [])):
@@ -896,6 +905,22 @@ def _evidence_section(evidence) -> list[str]:
     return out
 
 
+def _exposure_lines(r: dict) -> list[str]:
+    """One line on where the edge is NOT in the path, shown only when it adds
+    something (exposed, inconsistent, or unconfirmed)."""
+    exp = r.get("exposure") or {}
+    state = exp.get("exposure")
+    out: list[str] = []
+    if state == "ORIGIN_EXPOSED":
+        out.append(_row2("EXPOSURE", _wrap("ORIGIN EXPOSED — " + exp.get("reason", ""), _CRIT)))
+    elif state == "EDGE_UNVERIFIED":
+        out.append(_row2("EXPOSURE", _wrap("unverified — " + exp.get("reason", ""), _DIM)))
+    if exp.get("inconsistent"):
+        sibs = ", ".join(exp.get("protected_siblings") or [])
+        out.append(_row2("", _wrap(f"INCONSISTENT — a sibling is protected: {sibs}", _YELLOW)))
+    return out
+
+
 def fmt_rollup(results: list[dict], elapsed: float | None = None) -> str:
     """Sweep rollup: vendor counts, unknowns, flags, weak verdicts.
 
@@ -956,6 +981,19 @@ def fmt_rollup(results: list[dict], elapsed: float | None = None) -> str:
             f"{weak} verdict{'s' if weak > 1 else ''} "
             f"{'rest' if weak > 1 else 'rests'} on headers only (spoofable) "
             f"— confirm with --verify", _YELLOW)))
+    from w4f import exposure as _EXP
+    es = _EXP.summary(results)
+    exposed = es.get(_EXP.ORIGIN_EXPOSED, 0)
+    inconsistent = sum(1 for r in results if (r.get("exposure") or {}).get("inconsistent"))
+    bits = []
+    if exposed:
+        bits.append(_wrap(f"ORIGIN EXPOSED {exposed}", _CRIT))
+    if inconsistent:
+        bits.append(_wrap(f"inconsistent {inconsistent}", _YELLOW))
+    if es.get(_EXP.PROTECTED):
+        bits.append(f"protected {es[_EXP.PROTECTED]}")
+    if bits:
+        lines.append(_row("exposure", " · ".join(bits)))
     return "\n".join(lines)
 
 
@@ -1071,6 +1109,8 @@ CSV_HEADER = [
     "state",
     # appended (0.1.45) — "edge" or "origin": what kind of thing `verdict` is
     "role",
+    # appended (0.2.0) — exposure state + whether a sibling is better protected
+    "exposure", "inconsistent",
 ]
 
 
@@ -1120,6 +1160,8 @@ def csv_doc(results: list[dict]) -> str:
             http.get("final_host", ""),
             _attribution(r).get("state", ""),
             _attribution(r).get("role") or "",
+            (r.get("exposure") or {}).get("exposure", ""),
+            bool((r.get("exposure") or {}).get("inconsistent")),
         ]])
     return buf.getvalue()
 
@@ -1213,6 +1255,8 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
             "state": _att.get("state", ""),
             "confidence_band": _att.get("confidence") or "",
             "evidence": top.get("evidence", []) or [],
+            "exposure": (r.get("exposure") or {}).get("exposure", ""),
+            "inconsistent": bool((r.get("exposure") or {}).get("inconsistent")),
         }
 
         if _att.get("state") == ATT.STATE_INTERCEPTED:
@@ -1275,6 +1319,20 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
             }],
             "properties": props,
         })
+        _exp = r.get("exposure") or {}
+        if _exp.get("exposure") == "ORIGIN_EXPOSED":
+            _rule("w4f/origin-exposed", "origin-exposed",
+                  "edge claimed only by a spoofable header while the address is "
+                  "a raw origin — the CDN/WAF may be bypassable", "warning")
+            sarif_results.append({
+                "ruleId": "w4f/origin-exposed",
+                "level": "warning",
+                "message": {"text": f"{host}: {_exp.get('reason', '')}"},
+                "locations": [{"physicalLocation": {
+                    "artifactLocation": {"uri": _sarif_uri(host, r.get("port"))},
+                    "region": {"startLine": 1}}}],
+                "properties": props,
+            })
 
     run = {
         "tool": {

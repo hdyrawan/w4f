@@ -220,6 +220,9 @@ def _risk_rank(r: dict) -> int:
     verdict → everything confidently identified.
     """
     from w4f.attribution import is_weak
+    exp = r.get("exposure") or {}
+    if exp.get("exposure") == "ORIGIN_EXPOSED" or exp.get("inconsistent"):
+        return 0
     if r.get("error"):
         return 0
     if r.get("block"):
@@ -429,6 +432,8 @@ def main(argv: list[str] | None = None) -> int:
     # file outputs stay host-sorted for clean run-over-run diffs; the console
     # gets its own (default risk-first) ordering
     results.sort(key=lambda r: r["hostport"])
+    from w4f import exposure
+    exposure.annotate(results)
 
     if not args.quiet:
         shown = display_order(results, args.sort)

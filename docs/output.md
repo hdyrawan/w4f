@@ -100,6 +100,37 @@ be attributed from its DNS records.
 A server that asks for a client certificate is reported as `mtls`, not as an
 error.
 
+## Exposure
+
+`exposure` says whether the detected edge is actually in the path, derived only
+from what the passive scan already collected (resolved IP vs the vendor's
+published ranges, reverse DNS, and the certificate's SANs). It never sends
+anything extra.
+
+```json
+"exposure": {
+  "exposure": "ORIGIN_EXPOSED",
+  "edge": "cloudflare",
+  "reason": "cloudflare is claimed only by a spoofable header/cookie, but the address is a raw origin — the edge may be bypassable",
+  "inconsistent": true,
+  "protected_siblings": ["www.example.com"]
+}
+```
+
+| State | Meaning |
+|---|---|
+| `PROTECTED` | a resolved IP is inside the detected edge's published range |
+| `ORIGIN_EXPOSED` | the edge is claimed only by a spoofable header/cookie **and** the address is a raw origin — the CDN/WAF may be bypassable |
+| `EDGE_UNVERIFIED` | an edge was named but the IP can't be confirmed as the edge's (often the vendor publishes no ranges) — an honest unknown, not an accusation |
+| `DIRECT` | no edge was recognised; the host is reached directly |
+| `UNKNOWN` | not enough to say (no address, an error, or interception) |
+
+`inconsistent` is set when a sibling under the same registrable domain is
+`PROTECTED` while this host is `ORIGIN_EXPOSED` or `DIRECT`; `protected_siblings`
+names a few of them. In `--csv` the state and the flag are the `exposure` and
+`inconsistent` columns; in `--sarif` an `ORIGIN_EXPOSED` host also raises a
+`w4f/origin-exposed` finding.
+
 ## Exit codes
 
 | Code | Meaning |
