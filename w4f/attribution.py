@@ -172,6 +172,8 @@ def _candidate(match: dict) -> dict:
     }
     if match.get("deployment"):
         out["deployment"] = match["deployment"]
+    if match.get("ranges_contradict"):
+        out["ranges_contradict"] = True
     return out
 
 
@@ -314,6 +316,26 @@ def attribute(result: dict) -> dict:
         attribution["candidates"] = edges
         for cand in edges:
             cand["evidence"] = evidence_for(by_vendor.get(cand["vendor"], {}))
+        return attribution
+
+    # Spoof guard: the best edge rests only on a header/cookie for a vendor
+    # whose COMPLETE edge ranges do not contain this host (flagged upstream).
+    # That is not an attribution — it is a lie or a misconfiguration. Report
+    # UNKNOWN with the rejected candidate, never the vendor the header named.
+    #
+    # But defer when an ORIGIN candidate explains the IP (an EC2 PTR, say):
+    # that is not a spoof, it is an edge header seen on a directly-reachable
+    # origin — a genuine origin EXPOSURE, which the exposure engine reads from
+    # exactly this attribution. Only an unexplained IP (no origin layer) is a
+    # true spoof, and only that is downgraded.
+    _origin_explains = any(c["role"] == "origin" for c in candidates)
+    if (primary.get("ranges_contradict") and primary["role"] == "edge"
+            and not _origin_explains):
+        attribution["state"] = STATE_UNKNOWN
+        attribution["header_mismatch"] = primary["vendor"]
+        primary["evidence"] = evidence_for(by_vendor.get(primary["vendor"], {}))
+        attribution["candidates"] = [primary]
+        attribution["observations"] = observations(result)
         return attribution
 
     attribution["state"] = STATE_ATTRIBUTED

@@ -16,6 +16,19 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.10.0] — unreleased
+
+### Added
+- **Spoofed-header guard.** A vendor whose signature sets `ranges_complete`
+  publishes its FULL edge address space (Cloudflare, Fastly). A match that
+  rests only on a spoofable `Server` header or cookie, while the host's public
+  IP is in NONE of that vendor's published ranges, is now reported `UNKNOWN`
+  with a `header_mismatch` field and a `HEADER-SPOOF?` flag — a set header or a
+  misconfiguration, not that vendor's edge — instead of a (low-confidence)
+  attribution. A real edge is unaffected (its IP is in the ranges), hard CNAME
+  or cert evidence overrides the guard, and a header seen on an identified
+  origin stays attributed so the exposure engine can flag the leak.
+
 ## [0.9.1] — 2026-12-30
 
 ### Fixed

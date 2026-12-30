@@ -423,6 +423,8 @@ def _flag_tokens(r: dict) -> list[tuple[str, str]]:
         out.append(("INTERCEPTED", _CRIT))
     if r.get("cert_mismatch"):
         out.append(("CERT-MISMATCH", _CRIT))
+    if _attribution(r).get("header_mismatch"):
+        out.append(("HEADER-SPOOF?", _CRIT))
     exp = (r.get("exposure") or {}).get("exposure")
     if exp == "ORIGIN_EXPOSED":
         out.append(("ORIGIN-EXPOSED", _CRIT))
@@ -703,6 +705,11 @@ def fmt_compact_block(r: dict) -> str:
 
     if state == ATT.STATE_UNKNOWN:
         lines.append(_row2("EDGE", _wrap("UNKNOWN", _DIM)))
+        if att.get("header_mismatch"):
+            hm = att["header_mismatch"]
+            lines.append(_row2("spoof?", _wrap(
+                f"a header claims {hm}, but no IP is in {hm}'s published "
+                f"ranges — a set header or a misconfiguration, not {hm}", _CRIT)))
         if att.get("candidates"):
             names = ", ".join(f"{c.get('vendor', '?')} {c.get('score', 0)}"
                               for c in att["candidates"])
@@ -821,9 +828,16 @@ def _analysis_sections(att: dict, r: dict) -> list[str]:
     if state == ATT.STATE_UNKNOWN:
         out.append("EDGE")
         cands = att.get("candidates") or []
-        out.append(_row2("", _wrap(
-            "UNKNOWN — only weak matches, too close to separate" if cands
-            else "UNKNOWN — no signature matched", _DIM)))
+        if att.get("header_mismatch"):
+            hm = att["header_mismatch"]
+            out.append(_row2("", _wrap(
+                f"UNKNOWN — a header claims {hm}, but no IP is in {hm}'s "
+                f"published ranges (a set header or a misconfiguration, "
+                f"not {hm})", _CRIT)))
+        else:
+            out.append(_row2("", _wrap(
+                "UNKNOWN — only weak matches, too close to separate" if cands
+                else "UNKNOWN — no signature matched", _DIM)))
         for cand in cands:
             out.append(_candidate_line(cand, indent="  "))
             out.append("  " + _wrap(f"  {_basis_pretty(cand.get('basis'))}", _DIM))

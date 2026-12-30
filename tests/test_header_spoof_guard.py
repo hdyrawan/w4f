@@ -1,0 +1,119 @@
+"""Spoof/misconfiguration guard: a header claiming a vendor whose COMPLETE edge
+ranges (ranges_complete) do not contain the host is not an attribution.
+
+Note on addresses: RFC-5737 documentation ranges (192.0.2/198.51.100/203.0.113)
+are deliberately NOT globally routable, so `ipaddress.is_global` is False for
+them and the guard (which only judges globally-routable IPs) never fires on
+them. The guard's real-world input is a public VPS IP, so these tests use
+8.8.8.8 — a universally-known public IP that is not in any CDN's range — as the
+stand-in for "a real public IP that is not this vendor's edge".
+"""
+import ipaddress
+
+from w4f.attribution import attribute
+from w4f.scanner import fingerprint
+
+NOT_A_CDN_IP = "8.8.8.8"          # global, not in Cloudflare/Fastly ranges
+CF_IP = "104.18.0.10"             # inside Cloudflare's published 104.16.0.0/13
+FASTLY_IP = "151.101.1.1"         # inside Fastly's 151.101.0.0/16
+
+
+def _probe(ip, headers, cname=None, ptr=None):
+    r = {"host": "h", "hostport": "h:443", "port": 443, "ips": [ip],
+         "cname": cname or [], "ptr": ptr or [], "error": None,
+         "tls": {"tls_version": "TLSv1.3", "mtls": False,
+                 "http": {"status": "HTTP/1.1 200 OK", "headers": headers,
+                          "set-cookie-list": []}}}
+    r["verdict"] = fingerprint(r)
+    r["attribution"] = attribute(r)
+    return r
+
+
+def test_doc_ranges_are_not_global():
+    # guards the premise of the file: the guard cannot fire on RFC-5737 IPs
+    assert ipaddress.ip_address("203.0.113.5").is_global is False
+    assert ipaddress.ip_address(NOT_A_CDN_IP).is_global is True
+
+
+def test_spoofed_cloudflare_header_is_not_attributed():
+    r = _probe(NOT_A_CDN_IP, {"server": "cloudflare"})
+    att = r["attribution"]
+    assert att["state"] == "UNKNOWN"
+    assert att["vendor"] is None
+    assert att["header_mismatch"] == "cloudflare"
+
+
+def test_spoofed_fastly_header_is_not_attributed():
+    r = _probe(NOT_A_CDN_IP, {"server": "fastly", "x-served-by": "cache-abc"})
+    assert r["attribution"]["state"] == "UNKNOWN"
+    assert r["attribution"]["header_mismatch"] == "fastly"
+
+
+def test_real_cloudflare_in_range_still_attributed():
+    r = _probe(CF_IP, {"server": "cloudflare", "cf-ray": "x"})
+    assert r["attribution"]["state"] == "ATTRIBUTED"
+    assert r["attribution"]["vendor"] == "cloudflare"
+    assert "header_mismatch" not in r["attribution"]
+
+
+def test_real_fastly_in_range_still_attributed():
+    r = _probe(FASTLY_IP, {"server": "fastly", "x-served-by": "cache-abc"})
+    assert r["attribution"]["state"] == "ATTRIBUTED"
+    assert r["attribution"]["vendor"] == "fastly"
+
+
+def test_hard_cname_evidence_overrides_the_guard():
+    # a real Fastly edge can be outside the IP sample if DNS gave a CNAME;
+    # the fastly.net CNAME is hard evidence, so the guard must NOT fire.
+    r = _probe(NOT_A_CDN_IP, {"server": "fastly"}, cname=["x.fastly.net"])
+    assert r["attribution"]["state"] == "ATTRIBUTED"
+    assert r["attribution"]["vendor"] == "fastly"
+
+
+def test_origin_exposure_is_not_treated_as_spoof():
+    # CF header on an identified AWS origin is an origin EXPOSURE, not a spoof:
+    # the attribution stays cloudflare so the exposure engine can flag the leak.
+    r = _probe("13.197.169.144", {"server": "cloudflare"},
+               ptr=["ec2-13-197-169-144.ap-south-1.compute.amazonaws.com"])
+    assert r["attribution"]["state"] == "ATTRIBUTED"
+    assert r["attribution"]["vendor"] == "cloudflare"
+    assert "header_mismatch" not in r["attribution"]
+
+
+def test_vendor_without_ranges_complete_keeps_header_attribution():
+    # sucuri is header/cookie-identified and NOT ranges_complete; a header-only
+    # match on a non-sucuri IP stays attributed (we can't prove it's wrong).
+    r = _probe(NOT_A_CDN_IP, {"server": "nginx", "x-sucuri-id": "abc"})
+    assert r["attribution"]["state"] == "ATTRIBUTED"
+    assert r["attribution"]["vendor"] == "sucuri"
+
+
+def test_private_only_ip_cannot_trigger_the_guard():
+    r = _probe("10.0.0.5", {"server": "cloudflare"})
+    # no globally-routable IP to judge against -> guard cannot fire
+    assert r["attribution"].get("header_mismatch") is None
+
+
+def test_ranges_complete_requires_nets():
+    import pytest
+
+    from w4f.signatures import SignatureError, _validate_vendor
+    with pytest.raises(SignatureError):
+        _validate_vendor({"name": "x", "ranges_complete": True,
+                          "headers": {"server": "x"}})
+    # a bool is required, too
+    with pytest.raises(SignatureError):
+        _validate_vendor({"name": "x", "ranges_complete": "yes",
+                          "nets": ["1.2.3.0/24"]})
+
+
+def test_report_surfaces_the_spoof_flag_and_note():
+    from w4f import report
+    r = _probe(NOT_A_CDN_IP, {"server": "cloudflare"})
+    flags = [t for t, _ in report._flag_tokens(r)]
+    assert "HEADER-SPOOF?" in flags
+    block = report.fmt_block(r)
+    # the verbose block explains the mismatch and names the claimed vendor
+    assert "no IP is in cloudflare's published ranges" in block
+    # and it does NOT confidently name cloudflare as the edge
+    assert "UNKNOWN" in block

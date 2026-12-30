@@ -29,7 +29,7 @@ import sys
 _ALLOWED_KEYS = {
     "name", "headers", "cookies", "cert", "cname", "ptr", "nets",
     "requires", "weights", "deployment", "block", "product_of",
-    "runs_on",
+    "runs_on", "ranges_complete",
 }
 # Keys a `block` rule (the --verify / refusal-response block page) may carry.
 # Block pages used to live in a hardcoded if-chain inside scanner.py, which
@@ -140,6 +140,14 @@ def _validate_vendor(v: dict) -> None:
     if "deployment" in v and v["deployment"] not in _DEPLOYMENTS:
         raise SignatureError(
             f"{name}: deployment {v['deployment']!r} not in {sorted(_DEPLOYMENTS)}")
+    if "ranges_complete" in v:
+        # The spoof guard trusts this to mean "every real edge IP of this
+        # vendor is in `nets`". It is meaningless, and a trap, without nets.
+        if not isinstance(v["ranges_complete"], bool):
+            raise SignatureError(f"{name}: ranges_complete must be a bool")
+        if v["ranges_complete"] and not v.get("nets"):
+            raise SignatureError(
+                f"{name}: ranges_complete=True requires a `nets` range list")
     for key in ("product_of", "runs_on"):
         if key not in v:
             continue

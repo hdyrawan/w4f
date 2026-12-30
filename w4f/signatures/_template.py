@@ -74,6 +74,15 @@ VENDOR = {
     # otherwise the network is. The other goes to `related`.
     "runs_on": ["some-network"],
 
+    # Set ONLY when `nets` is this vendor's COMPLETE, authoritative edge range
+    # list (e.g. a CDN that publishes every edge prefix, refreshed by
+    # scripts/check_ranges.py). It arms the spoof guard: a header/cookie-only
+    # match whose public IP is in NONE of these ranges is reported UNKNOWN
+    # (HEADER-SPOOF?) rather than attributed, because a real edge of this
+    # vendor would always be caught by netblock. Never set it for a vendor
+    # whose published ranges are partial — it would flag real hosts.
+    "ranges_complete": True,
+
     # OPTIONAL — confidence weights override for the six categories
     # (netblock/cert/cname/ptr/headers/cookies). Defaults are in
     # w4f/scanner.py CONF_WEIGHTS; only override when a signal is unusually
