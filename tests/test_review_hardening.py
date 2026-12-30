@@ -1,0 +1,214 @@
+"""Regression tests from the full-codebase review (security + correctness)."""
+import ipaddress
+
+import pytest
+
+from w4f.scanner import (_is_internal_literal, _required_signals_ok,
+                         parse_http_response, sanitize_text)
+from w4f.report import csv_doc
+from w4f.cli import main
+
+
+def test_requires_netblock_positive_and_negative():
+    rules = {"requires": [{"kind": "netblock", "nets": ["10.0.0.0/8"]}]}
+    args = ({}, [], "", "", "")
+    assert _required_signals_ok(rules, *args, ["10.1.2.3"])
+    assert not _required_signals_ok(rules, *args, ["11.1.2.3"])
+    # v6 address vs v4 net must not raise or match
+    assert not _required_signals_ok(rules, *args, ["2001:db8::1"])
+
+
+def test_control_chars_stripped_from_response():
+    r = parse_http_response(
+        b"HTTP/1.1 200 OK\r\nServer: a\x1b[2Jb\r\n\r\n<title>x\x1b]0;p\x07</title>")
+    assert "\x1b" not in r["headers"]["server"]
+    assert "\x1b" not in r["title"] and "\x07" not in r["title"]
+    assert sanitize_text("ok\ttab") == "ok tab"
+
+
+def test_csv_formula_injection_neutralised():
+    out = csv_doc([{"host": "a", "port": 443, "error": "=HYPERLINK(\"x\")"}])
+    assert "'=HYPERLINK" in out
+
+
+def test_internal_literal():
+    assert _is_internal_literal("169.254.169.254")
+    assert _is_internal_literal("127.0.0.1")
+    assert _is_internal_literal("localhost")
+    assert not _is_internal_literal("example.com")
+    assert not _is_internal_literal("8.8.8.8")
+
+
+@pytest.mark.parametrize("argv", [["--workers", "0"], ["--timeout", "0"],
+                                  ["--path", "/a b"], ["--path", "x"]])
+def test_cli_rejects_bad_args(argv):
+    with pytest.raises(SystemExit):
+        main(["--target", "example.com", *argv])
+
+
+def test_split_hostport_forms():
+    from w4f.scanner import split_hostport, host_header
+    assert split_hostport("a.example.com") == ("a.example.com", 443)
+    assert split_hostport("a.example.com:8443") == ("a.example.com", 8443)
+    assert split_hostport("2001:db8::1") == ("2001:db8::1", 443)
+    assert split_hostport("[2001:db8::1]:8443") == ("2001:db8::1", 8443)
+    assert split_hostport("a.example.com:notaport") == ("a.example.com", 443)
+    assert host_header("a.example.com", 443) == "a.example.com"
+    assert host_header("a.example.com", 8443) == "a.example.com:8443"
+    assert host_header("2001:db8::1", 8443) == "[2001:db8::1]:8443"
+
+
+def test_throttle_domain_groups_siblings():
+    from w4f.cli import Throttle
+    t = Throttle(1.0)
+    t.bump("a.example.com")
+    assert t.delay_for("b.example.com:8443") == 2.0
+    assert t.delay_for("other.org") == 1.0
+
+
+def _vendors(headers):
+    from w4f.scanner import fingerprint
+    r = {"tls": {"http": {"status": "HTTP/1.1 200 OK", "headers": headers,
+                          "set-cookie-list": []}}, "ips": [], "cname": [], "ptr": []}
+    return {m["vendor"] for m in fingerprint(r)}
+
+
+def test_huawei_and_shape_header_rules_are_anchored():
+    assert "huawei-cloud-cdn" in _vendors({"x-hcs-proxy-type": "1"})
+    assert "huawei-cloud-cdn" not in _vendors({"x-hcs-proxy-type": "v12"})
+    assert "shape-security" in _vendors({"server": "shape"})
+    assert "shape-security" not in _vendors({"server": "reshaper"})
+
+
+def test_markdown_escapes_server_text_and_keeps_evidence_on_error():
+    from w4f.report import md_doc
+    r = {"hostport": "a:443", "error": "x | <b>y</b>\nz",
+         "verdict": [{"vendor": "cloudflare", "confidence": 50, "evidence": ["cname: c"]}],
+         "interception": {"by": "fortinet"}}
+    out = md_doc([r])
+    assert "<b>" not in out and "x \\| &lt;b&gt;" in out
+    assert "cloudflare" in out.split("## Per-host detail")[1]
+    assert "INTERCEPTED" in out
+
+
+def test_lone_newline_in_header_cannot_forge_lines():
+    r = parse_http_response(b"HTTP/1.1 200 OK\r\nServer: a\nX-Evil: 1\r\n\r\n")
+    assert "\n" not in r["headers"]["server"]
+
+
+def _run(headers=None, cname=()):
+    from w4f.scanner import fingerprint
+    r = {"tls": {"http": {"status": "HTTP/1.1 200 OK", "headers": headers or {},
+                          "set-cookie-list": []}},
+         "ips": [], "cname": list(cname), "ptr": []}
+    return {m["vendor"] for m in fingerprint(r)}
+
+
+def test_s3_response_does_not_claim_aws_waf():
+    v = _run({"x-amz-request-id": "ABC", "server": "AmazonS3"})
+    assert "aws-s3" in v and "aws-waf" not in v
+
+
+def test_aws_s3_cname_does_not_span_separate_cnames():
+    assert "aws-s3" not in _run(cname=["a.s3-b.example.net", "x.elb.amazonaws.com"])
+    assert "aws-s3" in _run(cname=["bucket.s3.us-east-1.amazonaws.com"])
+
+
+def test_cloudflare_cname_needs_cloudflare_domain():
+    assert "cloudflare" in _run(cname=["x.cdn.cloudflare.net"])
+    assert "cloudflare" not in _run(cname=["cloudflare-docs.example.org"])
+
+
+def test_fastly_cname_is_not_a_wix_signal():
+    v = _run(cname=["x.global.prod.fastly.net"])
+    assert "fastly" in v and "pepyaka" not in v
+    assert "pepyaka" in _run(cname=["x.wixdns.net"])
+
+
+def test_squarespace_cname_bounded():
+    assert "squarespace" in _run(cname=["ext-cust.squarespace.com"])
+    assert "squarespace" not in _run(cname=["squarespace.example.org"])
+
+
+def test_sarif_uri_valid_and_old_trees_render():
+    import json
+    from w4f.report import fmt_summary_table, sarif_doc
+    doc = json.loads(sarif_doc([{"host": "2001:db8::1", "port": 8443}]))
+    uri = doc["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
+    assert uri == "https://[2001:db8::1]:8443/"
+    assert fmt_summary_table([{"host": "a.example", "port": 443}])  # no hostport key
+
+
+def test_evidence_split_flagged_on_redirect(tls_server, monkeypatch):
+    from w4f import scanner
+    srv = tls_server()
+    monkeypatch.setattr(scanner, "tls_probe", lambda *a, **k: {
+        "port": srv.port, "tls_version": "TLSv1.3", "mtls": False,
+        "http": {"status": "HTTP/1.1 200 OK", "headers": {}, "set-cookie-list": [],
+                 "redirects": ["https://www.example.net/"], "final_host": "www.example.net"}})
+    r = scanner.probe_one(f"127.0.0.1:{srv.port}", "/", 3.0, True)
+    assert r["evidence_split"]["http_host"] == "www.example.net"
+
+
+def test_fingerprint_host_port_handling(monkeypatch):
+    import w4f
+    seen = []
+    import w4f.scanner as sc
+    monkeypatch.setattr(sc, "probe_one", lambda hp, *a, **k: seen.append(hp) or {})
+    w4f.fingerprint_host("a.example.com")
+    w4f.fingerprint_host("a.example.com:8443")
+    w4f.fingerprint_host("a.example.com:8443", port=9000)
+    w4f.fingerprint_host("2001:db8::1", port=8443)
+    w4f.fingerprint_host("2001:db8::1")
+    assert seen == ["a.example.com:443", "a.example.com:8443", "a.example.com:9000",
+                    "[2001:db8::1]:8443", "[2001:db8::1]:443"]
+
+
+@pytest.mark.parametrize("flag,content", [
+    ("--target-json", "{not json"), ("--target-json", None), ("--target-file", None)])
+def test_bad_target_file_is_exit_2(tmp_path, flag, content):
+    p = tmp_path / "t.json"
+    if content is not None:
+        p.write_text(content)
+    assert main([flag, str(p)]) == 2
+
+
+def test_hostile_server_text_never_reaches_result_tree(tls_server):
+    """End to end: ESC / BEL / lone-LF bytes from a real (local) server must be
+    gone from the whole result tree, not just from the parser output."""
+    import json
+    from w4f.scanner import probe_one
+    srv = tls_server(headers=["Server: a\x1b[2Jb\x07", "X-Evil: v\x1b]0;pwn\x07"],
+                     body=b"<title>t\x1b[31m</title>")
+    out = probe_one(f"127.0.0.1:{srv.port}", "/", 5.0, True)
+    dumped = json.dumps(out, default=str)
+    assert "\\u001b" not in dumped and "\\u0007" not in dumped
+
+
+def test_redirect_to_internal_address_refused(tls_server, monkeypatch):
+    """A public-looking target redirecting at an internal IP literal is not
+    followed (SSRF guard). The loopback test server stands in for the public
+    host; only the metadata address counts as internal here."""
+    from w4f import scanner
+    monkeypatch.setattr(scanner, "_is_internal_literal", lambda h: h == "169.254.169.254")
+    srv = tls_server(status="HTTP/1.1 302 Found",
+                     headers=["Location: https://169.254.169.254/latest/meta-data/"])
+    out = scanner.http_get("127.0.0.1", srv.port, "/", 5.0)
+    assert out["status"].startswith("ERROR: redirect to internal address refused")
+    assert out["final_host"] == "127.0.0.1"
+    assert scanner.classify_error(out["status"]) == "redirect"
+
+
+def test_tencent_shared_cnames_do_not_triple_tie():
+    from w4f.attribution import attribute
+    from w4f.scanner import fingerprint
+    def run(cname):
+        r = {"tls": {"http": {"status": "HTTP/1.1 200 OK", "headers": {}, "set-cookie-list": []}},
+             "ips": [], "cname": [cname], "ptr": []}
+        r["verdict"] = fingerprint(r)
+        return {m["vendor"] for m in r["verdict"]}, attribute(r)["state"]
+    v, state = run("x.tencentcs.com")
+    assert v == {"tencent-cdn"} and state == "ATTRIBUTED"
+    v, state = run("host.example.com.eo.dnse4.com")
+    assert v == {"tencent-edgeone"} and state == "ATTRIBUTED"
+    assert "tencent-gateway" not in run("x.dnsv1.com")[0]
