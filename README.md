@@ -72,6 +72,7 @@ w4f --target-file hosts.txt --delay 0.5      # slow down for large lists
 Results can also be written as CSV, Markdown or SARIF. `w4f --help` lists every
 option, and the [output reference][output] covers the JSON fields, error classes
 and exit codes.
+Common pipelines are in [recipes][recipes].
 
 From Python:
 
@@ -201,6 +202,7 @@ The tests run offline against a local TLS server.
 [MIT](https://github.com/hdyrawan/w4f/blob/main/LICENSE)
 
 [output]: https://github.com/hdyrawan/w4f/blob/main/docs/output.md
+[recipes]: https://github.com/hdyrawan/w4f/blob/main/docs/recipes.md
 [model]: https://github.com/hdyrawan/w4f/blob/main/docs/attribution-model.md
 [guide]: https://github.com/hdyrawan/w4f/blob/main/docs/vendor-signatures.md
 [signatures]: https://github.com/hdyrawan/w4f/tree/main/w4f/signatures

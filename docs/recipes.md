@@ -1,0 +1,75 @@
+# Recipes
+
+Common ways to run w4f. Everything here is passive (DNS, one TLS handshake, one
+GET per host) unless it says otherwise.
+
+## Fit it into a recon pipeline
+
+w4f reads hosts, URLs, or `httpx`/`subfinder` JSON lines from stdin, so it drops
+in after the usual steps:
+
+```bash
+subfinder -d example.com -silent | httpx -silent | w4f
+```
+
+## Find where the edge is bypassable, across a scope
+
+The `exposure` field says whether the detected CDN/WAF is actually in the path.
+Pull the hosts where it probably isn't — a WAF is advertised but the address is
+a raw origin:
+
+```bash
+w4f --target-file scope.txt --quiet --json out.json
+jq -r '.[] | select(.exposure.exposure == "ORIGIN_EXPOSED")
+  | [.hostport, .attribution.vendor, (.ips[0])] | @tsv' out.json
+```
+
+Or the inconsistently-protected ones — the apex is behind the WAF while a
+sibling hangs bare:
+
+```bash
+jq -r '.[] | select(.exposure.inconsistent) | .hostport' out.json
+```
+
+## Everything behind one product
+
+```bash
+jq -r '.[] | select(.attribution.vendor == "cloudflare") | .hostport' out.json
+```
+
+## Only results you can trust on their own
+
+Scores built only from headers or cookies are spoofable. Keep the ones with
+hard evidence (an IP range, a certificate, or a DNS alias):
+
+```bash
+jq -r '.[] | select(.attribution.state == "ATTRIBUTED")
+  | select(.attribution.basis - ["headers","cookies"] != []) | .hostport' out.json
+```
+
+## Feed a code-scanning dashboard
+
+SARIF output files each unprotected-origin and WAF finding as a result, so it
+uploads to GitHub code scanning or any SARIF viewer:
+
+```bash
+w4f --target-file scope.txt --quiet --sarif w4f.sarif
+```
+
+`ORIGIN_EXPOSED` hosts become `w4f/origin-exposed` findings.
+
+## Confirm a silent WAF (authorised targets only)
+
+Some WAFs look like an ordinary server until something is blocked. `--verify`
+sends one attack-shaped request to tell them apart. It will be logged and may
+get your address blocked, so use it only where you are authorised:
+
+```bash
+w4f --target api.example.com --verify
+```
+
+## Collect the full evidence for one host
+
+```bash
+w4f --target api.example.com -v
+```
