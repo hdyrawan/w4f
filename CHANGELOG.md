@@ -5,7 +5,7 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
-## [0.1.46] — unreleased
+## [0.1.46] — 2026-12-30
 
 ### Added
 - 19 signatures. CDNs: CDN77, CacheFly, Merlin CDN. Platforms: Netlify, GitHub
