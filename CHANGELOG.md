@@ -5,7 +5,7 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
-## [0.1.47] — unreleased
+## [0.1.47] — 2026-12-30
 
 ### Added
 - Six signatures seen across the financial sector: **F5 Distributed Cloud**
