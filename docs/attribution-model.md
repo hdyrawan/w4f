@@ -108,7 +108,10 @@ Precedence is deliberate:
 4. **An add-on is not a rival of its parent.** Signatures can declare
    `product_of`. When both match, the parent is the edge and the add-on goes
    in `related`. An add-on that matches alone is treated like any other edge.
-   `runs_on` is the reverse: the platform is the edge, its network is related.
+5. **A platform is not a rival of the network that carries it.** With
+   `runs_on`, the platform is the edge if its DNS, address, certificate or
+   `server` header matched, and the network's score still counts when it is
+   compared with rivals. Otherwise the network is the edge.
 
 ## Output
 

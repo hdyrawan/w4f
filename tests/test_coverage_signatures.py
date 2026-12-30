@@ -65,6 +65,12 @@ POSITIVE = [
     ("fly-io", H("via", "2 fly.io, 2 fly.io")),
     ("fly-io", C("example.fly.dev")),
     ("fly-io", IP("66.241.124.10")),
+    ("fly-io", {"ptr": ["ip-192-0-2-10.customer.flyio.net"]}),
+    ("framer", C("example.framer.app")),
+    ("kinsta", C("example.kinsta.cloud")),
+    ("acquia", C("example.prod.acquia-sites.com")),
+    ("platform-sh", C("main-abc.eu-5.platformsh.site")),
+    ("azure-frontdoor", C("s-0005.dual-s-msedge.net")),
     ("render", H("rndr-id", "abc")),
     ("render", H("x-render-origin-server", "Render")),
     ("render", C("example.onrender.com")),
@@ -141,6 +147,25 @@ NEGATIVE = [
     ("fly-io", H("server", "flywheel/5")),
     ("fly-io", IP("66.241.128.1")),
     ("render", IP("216.24.58.1")),
+    ("render", H("x-render", "1")),
+    ("kinsta", H("x-cache", "HIT")),
+    ("kinsta", C("kinsta.cloud.example.org")),
+    ("acquia", H("x-environment", "prod")),
+    ("acquia", C("acquia-sites.com.example.org")),
+    ("platform-sh", H("x-platform", "web")),
+    ("platform-sh", C("platformsh.site.example.org")),
+    ("squarespace", IP("198.185.160.1")),
+    ("pepyaka", IP("185.230.64.1")),
+    ("pepyaka", H("x-request-id", "1.2")),
+    ("wordpress-vip", IP("192.0.78.24")),
+    ("wordpress-vip", H("x-powered-by", "WordPress")),
+    ("keycdn", C("notkxcdn.com")),
+    ("fastly", C("notfastly-edge.com")),
+    ("aliyun", C("acdngslb.com")),
+    ("kakao", C("x.kgns3.com.example.org")),
+    ("vercel", C("x.vercel-dns.com.example.org")),
+    ("azure-frontdoor", C("evil-msedge.net")),
+    ("fly-io", {"ptr": ["flyio.net.example.org"]}),
     ("railway", H("server", "fast-railway-proxy")),
     ("shopify", H("powered-by", "NotShopify")),
     ("shopify", IP("23.227.40.1")),
@@ -227,10 +252,80 @@ def test_hosting_never_competes_with_the_cdn_in_front(header):
     assert len(att["layers"]) == 1
 
 
-def test_customer_owned_cloudflare_in_front_of_a_platform():
-    att = _att(ips=["104.16.0.10"], headers={"server": "cloudflare", "x-render-origin-server": "Render"})
-    assert att["vendor"] == "cloudflare"
-    assert [a["vendor"] for a in att["alternatives"]] == ["render"]
+GA = {"ips": ["15.197.167.90"], "ptr": [GA_PTR]}
+
+
+@pytest.mark.parametrize("other", ["x-vercel-id", "cf-ray", "x-kong-proxy-latency"])
+def test_passed_along_header_does_not_undo_network_evidence(other):
+    att = _att(headers={"server": "Netlify", other: "x"}, **GA)
+    assert att["state"] == ATT.STATE_ATTRIBUTED and att["vendor"] == "netlify"
+    assert "aws-global-accelerator" in _related(att)
+
+
+def test_platform_header_alone_does_not_displace_the_network():
+    att = _att(headers={"server": "nginx", "x-vercel-id": "x"}, **GA)
+    assert att["vendor"] == "aws-global-accelerator" and att["score"] == 45
+    assert _related(att) == ["vercel"]
+
+
+def test_two_platforms_on_one_network_leave_the_network():
+    att = _att(headers={"server": "Netlify"}, cname=["x.vercel-dns.com"], **GA)
+    assert att["vendor"] == "aws-global-accelerator"
+    assert sorted(_related(att)) == ["netlify", "vercel"]
+
+
+def test_supported_platform_and_strong_rival_are_ambiguous():
+    att = _att(headers={"server": "Netlify"}, ips=["75.2.60.5", "104.16.0.10"], ptr=[GA_PTR],
+               cname=["x.cdn.cloudflare.net"])
+    assert att["state"] == ATT.STATE_AMBIGUOUS
+    assert {c["vendor"] for c in att["candidates"]} == {"netlify", "cloudflare"}
+
+
+@pytest.mark.parametrize("platform,header", [
+    ("webflow", "x-wf-region"), ("render", "x-render-origin-server"),
+    ("shopify", "shopify-complexity-score")])
+@pytest.mark.parametrize("ip", ["104.16.0.10", "192.0.2.10"])
+def test_platform_header_behind_cloudflare_is_not_a_tie(platform, header, ip):
+    att = _att(ips=[ip], headers={"cf-ray": "a", header: "x"})
+    assert att["state"] == ATT.STATE_ATTRIBUTED and att["vendor"] == "cloudflare"
+    assert _related(att) == [platform] and att["alternatives"] == []
+
+
+def test_framer_on_global_accelerator():
+    att = _att(ips=["52.223.52.2"], ptr=[GA_PTR], headers={"server": "Framer/1"})
+    assert att["vendor"] == "framer" and _related(att) == ["aws-global-accelerator"]
+
+
+def test_weak_tie_is_unknown_in_every_output():
+    import json
+
+    from w4f import report
+    r = _host(headers={"server": "cloudflare", "x-kong-proxy-latency": "3"})
+    r["attribution"] = attribute(r)
+    assert r["attribution"]["state"] == ATT.STATE_UNKNOWN
+    row = report.fmt_summary_table([r]).splitlines()[1]
+    assert "unknown" in row and "cloudflare" not in row and "kong" not in row
+    assert "cloudflare" in report.fmt_compact_block(r)
+    text = "\n".join(report._analysis_sections(r["attribution"], r))
+    assert "too close" in text and "kong" in text and "no signature matched" not in text
+    s = json.loads(report.sarif_doc([r]))["runs"][0]["results"][0]
+    assert s["ruleId"] == "w4f/unknown-edge" and s["level"] == "note"
+
+
+def test_references_are_validated():
+    from w4f.signatures import SignatureError, validate_references
+    for bad in ({"a": {"runs_on": ["b"]}},
+                {"a": {"runs_on": ["b"]}, "b": {"runs_on": ["a"]}},
+                {"a": {"product_of": ["b"]}, "b": {"runs_on": ["c"]}, "c": {}}):
+        with pytest.raises(SignatureError):
+            validate_references(bad)
+    validate_references(VENDORS)
+
+
+def test_github_pages_gate_uses_the_same_ranges():
+    rules = VENDORS["github-pages"]
+    gate = [s for s in rules["requires"] if s["kind"] == "netblock"]
+    assert gate[0]["nets"] == rules["nets"]
 
 
 def test_ranges_are_valid_and_not_absurdly_wide():

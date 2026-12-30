@@ -32,7 +32,8 @@ def _aws(service: str):
 
 
 def _keys(*keys: str):
-    return lambda text: [p for k in keys for p in json.loads(text).get(k, [])]
+    # a missing key raises, so a changed format is not mistaken for removed ranges
+    return lambda text: [p for k in keys for p in json.loads(text)[k]]
 
 
 # vendor -> (URLs, parser). Azure Front Door is missing because its service tag
@@ -101,6 +102,8 @@ def main(argv: list[str]) -> int:
             if argv:
                 print("  published:", " ".join(sorted(live)))
             failed = failed or bool(added or removed)
+    print("azure-frontdoor: check by hand (service tags AzureFrontDoor.Frontend "
+          "and .FirstParty)")
     return int(failed)
 
 

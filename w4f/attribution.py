@@ -104,19 +104,55 @@ def role_of(match: dict) -> str:
     return "origin" if dep == "origin" else "edge"
 
 
-def _is_related(cand: dict, vendors: set[str]) -> bool:
-    """True when `cand` belongs to another vendor that also matched.
+def _speaks_for_itself(match: dict) -> bool:
+    """True when the evidence says this vendor answered, not just took part.
 
-    Either an add-on (cloudflare-waf next to cloudflare) or the network that
-    a platform is always served from (aws-global-accelerator under netlify).
-    Both are one edge seen twice, not two rival claims. On its own the
-    candidate still competes like any other edge.
+    DNS, address and certificate evidence qualifies, and so does the `server`
+    header, which the outermost server normally sets. Other headers are passed
+    along by whatever sits in front, so they only show the vendor is somewhere
+    behind it.
+    """
+    if HARD_CATEGORIES & set(match.get("categories") or []):
+        return True
+    return any(i.get("category") == "headers"
+               and i.get("detail", "").lower().startswith("server:")
+               for i in match.get("evidence_items") or [])
+
+
+def _split_related(edges: list[dict], by_vendor: dict) -> tuple[list, list, dict]:
+    """Separate rival edges from matches that describe the same edge twice.
+
+    Returns (rivals, related, support). An add-on yields to its parent
+    (``product_of``). A platform and the network that carries it (``runs_on``)
+    are never rivals: the platform is the edge if it speaks for itself,
+    otherwise the network is. ``support`` is the best carrier score behind a
+    platform, so that network evidence is not thrown away with its name.
     """
     from w4f.vendors import VENDORS
-    parents = (VENDORS.get(cand["vendor"]) or {}).get("product_of") or []
-    return (any(p in vendors for p in parents)
-            or any(cand["vendor"] in ((VENDORS.get(v) or {}).get("runs_on") or [])
-                   for v in vendors))
+
+    def declared(cand: dict, key: str) -> set[str]:
+        return set((VENDORS.get(cand["vendor"]) or {}).get(key) or [])
+
+    names = {c["vendor"] for c in edges}
+    hidden = {c["vendor"] for c in edges if declared(c, "product_of") & names}
+    support: dict[str, int] = {}
+    carried = [(c, declared(c, "runs_on") & (names - hidden))
+               for c in edges if c["vendor"] not in hidden]
+    carried = [(c, nets) for c, nets in carried if nets]
+    own = [(c, nets) for c, nets in carried
+           if _speaks_for_itself(by_vendor.get(c["vendor"], {}))]
+    for cand, nets in carried:
+        # two platforms claiming one network leave the network as the answer
+        if (cand, nets) in own and not any(
+                nets & other for c, other in own if c is not cand):
+            hidden |= nets
+            support[cand["vendor"]] = max(
+                c["score"] for c in edges if c["vendor"] in nets)
+        else:
+            hidden.add(cand["vendor"])
+    rivals = [c for c in edges if c["vendor"] not in hidden]
+    rivals.sort(key=lambda c: -max(c["score"], support.get(c["vendor"], 0)))
+    return rivals, [c for c in edges if c["vendor"] in hidden], support
 
 
 def _candidate(match: dict) -> dict:
@@ -234,17 +270,20 @@ def attribute(result: dict) -> dict:
     # real edge (imperva in front of nginx) is a layer, not a rival claim, and
     # an add-on or carrier network of a matched edge is the same edge.
     all_edges = [c for c in candidates if c["role"] == "edge"]
-    names = {c["vendor"] for c in all_edges}
-    related = [c for c in all_edges if _is_related(c, names)]
-    edges = [c for c in all_edges if c not in related]
+    by_vendor = {m.get("vendor", ""): m for m in verdict}
+    edges, related, support = _split_related(all_edges, by_vendor)
     attribution["related"] = related
+
+    def weight(cand: dict) -> int:
+        return max(cand["score"], support.get(cand["vendor"], 0))
+
     # An origin is primary only when no edge matched at all, however well
     # evidenced it is: an EC2 PTR says where a host runs, not what fronts it.
     primary = edges[0] if edges else candidates[0]
     rest = [c for c in candidates if c is not primary and c not in related]
     tied = [c for c in edges
-            if c["score"] >= AMBIGUITY_FLOOR
-            and edges[0]["score"] - c["score"] <= AMBIGUITY_MARGIN] if edges else []
+            if weight(c) >= AMBIGUITY_FLOOR
+            and weight(edges[0]) - weight(c) <= AMBIGUITY_MARGIN] if edges else []
 
     if len(tied) > 1:
         attribution["state"] = STATE_AMBIGUOUS
@@ -253,7 +292,6 @@ def attribute(result: dict) -> dict:
         attribution["alternatives"] = [c for c in rest_amb if c["role"] == "edge"]
         attribution["layers"] = [c for c in rest_amb if c["role"] == "origin"]
         # evidence for each tied candidate, so the reader can break the tie
-        by_vendor = {m.get("vendor"): m for m in verdict}
         for cand in tied:
             cand["evidence"] = evidence_for(by_vendor.get(cand["vendor"], {}))
         return attribution
@@ -265,11 +303,10 @@ def attribute(result: dict) -> dict:
     # few points higher — a confident answer built on near-tied weak
     # evidence. A correct UNKNOWN beats that.
     if (len(edges) >= 2
-            and edges[0]["score"] < AMBIGUITY_FLOOR
-            and edges[0]["score"] - edges[1]["score"] <= AMBIGUITY_MARGIN):
+            and weight(edges[0]) < AMBIGUITY_FLOOR
+            and weight(edges[0]) - weight(edges[1]) <= AMBIGUITY_MARGIN):
         attribution["state"] = STATE_UNKNOWN
         attribution["candidates"] = edges
-        by_vendor = {m.get("vendor"): m for m in verdict}
         for cand in edges:
             cand["evidence"] = evidence_for(by_vendor.get(cand["vendor"], {}))
         return attribution

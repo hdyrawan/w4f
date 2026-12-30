@@ -8,6 +8,7 @@ nets: registered to Render (ARIN).
 VENDOR = {'name': 'render', 'deployment': 'cloud',
  'headers': {'rndr-id': None, 'x-render-origin-server': None},
  'cname': r'\.onrender\.com(?:\s|$)',
+ 'runs_on': ['cloudflare'],
  'nets': [
   '216.24.57.0/24',
  ]}

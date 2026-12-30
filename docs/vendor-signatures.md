@@ -93,12 +93,14 @@ Two signatures can match the same edge without being rivals.
 
 - `product_of` marks an add-on. `cloudflare-waf` is a product of `cloudflare`,
   so when both match, Cloudflare is the edge.
-- `runs_on` marks a carrier. `netlify` runs on `aws-global-accelerator`, so when
-  both match, Netlify is the edge.
+- `runs_on` names networks that can carry a platform, such as
+  `aws-global-accelerator` for `netlify`. The platform is the edge if it matched
+  on DNS, address, certificate or the `server` header. If only other headers
+  matched, the network is the edge, because those headers are passed along by
+  whatever sits in front.
 
-The other one is listed in `attribution.related`. Use `runs_on` only when the
-product is always served from that network. A site owner can put their own
-Cloudflare zone in front of a hosting platform, and then Cloudflare is the edge.
+The other one is listed in `attribution.related`. The loader rejects unknown
+names and chains, so a parent or carrier can't have one of its own.
 
 ### `block` — the WAF's own block page
 

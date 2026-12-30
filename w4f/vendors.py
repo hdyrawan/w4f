@@ -20,7 +20,7 @@ from __future__ import annotations
 import ipaddress
 import threading
 
-from w4f.signatures import load_signatures, load_extra  # noqa: F401 (re-exported for tooling)
+from w4f.signatures import load_signatures, load_extra, validate_references  # noqa: F401 (re-exported for tooling)
 
 # Header names that are interesting to SHOW even when they don't match a vendor.
 INTERESTING_HEADERS = [
@@ -44,6 +44,7 @@ import os as _os
 _extra_path = _os.environ.get("W4F_SIGNATURES")
 if _extra_path:
     VENDORS.update(load_extra(_extra_path))
+validate_references(VENDORS)
 
 _NET_CACHE: dict[str, list] = {}
 _NET_LOCK = threading.Lock()

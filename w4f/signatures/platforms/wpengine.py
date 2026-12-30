@@ -8,6 +8,7 @@ nets: registered to WP Engine (ARIN).
 VENDOR = {'name': 'wpengine', 'deployment': 'cloud',
  'headers': {'x-powered-by': r'^wp engine'},
  'cname': r'\.(?:wpeproxy|wpengine|wpenginepowered)\.com(?:\s|$)',
+ 'runs_on': ['cloudflare'],
  'nets': [
   '141.193.213.0/24',
  ]}

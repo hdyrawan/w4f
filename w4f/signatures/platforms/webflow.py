@@ -9,6 +9,7 @@ nets: registered to Webflow (ARIN).
 VENDOR = {'name': 'webflow', 'deployment': 'cloud',
  'headers': {'x-wf-region': None},
  'cname': r'(?:^|[\s.])(?:cdn|proxy(?:-ssl)?(?:-geo)?(?:-\d+)?)\.webflow\.com(?:\s|$)',
+ 'runs_on': ['cloudflare', 'aws-global-accelerator'],
  'nets': [
   '198.202.211.0/24',
  ]}

@@ -188,6 +188,11 @@ def origin_only(r: dict) -> bool:
     return att.get("state") == ATT.STATE_ATTRIBUTED and att.get("role") == "origin"
 
 
+def no_edge(r: dict) -> bool:
+    """True when no edge can be named, even though something may have matched."""
+    return origin_only(r) or _attribution(r).get("state") == ATT.STATE_UNKNOWN
+
+
 # Confidence bands are what a reader acts on; the number is the tiebreak.
 _BAND_SHORT = {ATT.HIGH: "HIGH", ATT.MEDIUM: "MED", ATT.LOW: "LOW"}
 _BAND_COLOR = {ATT.HIGH: _GREEN, ATT.MEDIUM: _YELLOW, ATT.LOW: _DIM}
@@ -517,6 +522,8 @@ def fmt_summary_table(results: list[dict]) -> str:
         elif origin_only(r):
             # a recognised web server is not a recognised edge
             edge = f"unknown ({top.get('vendor', '?')})"
+        elif state == ATT.STATE_UNKNOWN:
+            edge = "unknown"      # any candidates are listed in the block
         elif ver:
             edge = top.get("vendor", "unknown")
             if len(ver) > 1:
@@ -529,8 +536,9 @@ def fmt_summary_table(results: list[dict]) -> str:
         plain.append({
             "host": _hp(r),
             "edge": edge,
-            "conf": "-" if origin_only(r) else _conf_cell(att),
-            "basis": _basis(top) if (ver and state != ATT.STATE_INTERCEPTED) else "-",
+            "conf": "-" if no_edge(r) else _conf_cell(att),
+            "basis": _basis(top) if (ver and state not in (
+                ATT.STATE_INTERCEPTED, ATT.STATE_UNKNOWN)) else "-",
             "tls": _tls_cell(r),
             "cert": _cert_cell(r),
             "http": _status_code(r),
@@ -561,7 +569,7 @@ def fmt_summary_table(results: list[dict]) -> str:
                 cell = _wrap(val, _CYAN)
             elif key == "edge":
                 cell = _wrap(val, _BOLD + _vendor_color(primary_match(r)["vendor"])) \
-                    if ver and not origin_only(r) \
+                    if ver and not no_edge(r) \
                     else _wrap(val, _DIM)
             elif key == "basis":
                 cell = _wrap(val, _YELLOW if (ver and ATT.is_weak(primary_match(r).get("categories")))
@@ -681,6 +689,10 @@ def fmt_compact_block(r: dict) -> str:
 
     if state == ATT.STATE_UNKNOWN:
         lines.append(_row2("EDGE", _wrap("UNKNOWN", _DIM)))
+        if att.get("candidates"):
+            names = ", ".join(f"{c.get('vendor', '?')} {c.get('score', 0)}"
+                              for c in att["candidates"])
+            lines.append(_row2("weak", _wrap(f"{names} (too close to separate)", _DIM)))
         # The full observations (IP / CNAME / PTR / cert / SPKI) are the
         # --verbose view. The triage block shows only the fingerprintable
         # headers/cookies that matched NO signature — the lead for the next
@@ -789,7 +801,14 @@ def _analysis_sections(att: dict, r: dict) -> list[str]:
 
     if state == ATT.STATE_UNKNOWN:
         out.append("EDGE")
-        out.append(_row2("", _wrap("UNKNOWN — no signature matched", _DIM)))
+        cands = att.get("candidates") or []
+        out.append(_row2("", _wrap(
+            "UNKNOWN — only weak matches, too close to separate" if cands
+            else "UNKNOWN — no signature matched", _DIM)))
+        for cand in cands:
+            out.append(_candidate_line(cand, indent="  "))
+            out.append("  " + _wrap(f"  {_basis_pretty(cand.get('basis'))}", _DIM))
+        out.extend(_related_section(att))
         leads = _unmatched_leads(r, limit=8)
         if leads:
             out.append("LEADS")
@@ -810,6 +829,7 @@ def _analysis_sections(att: dict, r: dict) -> list[str]:
             out.append("  " + _wrap(f"  {_basis_pretty(cand.get('basis'))}", _DIM))
             for line in _evidence_section(cand.get("evidence")):
                 out.append("  " + line if line else line)
+        out.extend(_related_section(att))
         return out
 
     # ATTRIBUTED
@@ -837,13 +857,7 @@ def _analysis_sections(att: dict, r: dict) -> list[str]:
         for ly in layers:
             out.append(_wrap("      ↓", _DIM))
             out.append(f"  {ly.get('vendor', '?')}")
-    related = att.get("related") or []
-    if related:
-        out.append("")
-        out.append("RELATED")
-        for rel in related:
-            out.append(_candidate_line(rel, indent="  "))
-            out.append("  " + _wrap(f"  {_basis_pretty(rel.get('basis'))}", _DIM))
+    out.extend(_related_section(att))
     alts = att.get("alternatives") or []
     if alts:
         out.append("")
@@ -851,6 +865,16 @@ def _analysis_sections(att: dict, r: dict) -> list[str]:
         for alt in alts:
             out.append(_candidate_line(alt, indent="  "))
             out.append("  " + _wrap(f"  {_basis_pretty(alt.get('basis'))}", _DIM))
+    return out
+
+
+def _related_section(att: dict) -> list[str]:
+    """RELATED: add-ons of the edge, or the network and platform it goes with."""
+    related = att.get("related") or []
+    out = ["", "RELATED"] if related else []
+    for rel in related:
+        out.append(_candidate_line(rel, indent="  "))
+        out.append("  " + _wrap(f"  {_basis_pretty(rel.get('basis'))}", _DIM))
     return out
 
 
@@ -887,7 +911,7 @@ def fmt_rollup(results: list[dict], elapsed: float | None = None) -> str:
     mtls = blocks = errors = 0
     for r in results:
         ver = r.get("verdict") or []
-        if ver and not origin_only(r):
+        if ver and not no_edge(r):
             top_match = primary_match(r)
             counts[top_match["vendor"]] = counts.get(top_match["vendor"], 0) + 1
             if ATT.is_weak(top_match.get("categories")):
@@ -1124,7 +1148,7 @@ def _sarif_level(r: dict) -> str:
     if r.get("error"):
         return "error"
     if ((r.get("block") or {}).get("vendor") or r.get("mtls")
-            or (r.get("verdict") and not origin_only(r))):
+            or (r.get("verdict") and not no_edge(r))):
         return "warning"
     return "note"
 
@@ -1216,6 +1240,12 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
                   "no CDN/WAF signature matched (unknown origin)", "note")
             rule_id = "w4f/unknown-edge"
             message = f"{host}: no edge recognised, origin {top['vendor']}"
+        elif ver and _att.get("state") == ATT.STATE_UNKNOWN:
+            _rule("w4f/unknown-edge", "unknown-edge",
+                  "no CDN/WAF signature matched (unknown origin)", "note")
+            rule_id = "w4f/unknown-edge"
+            names = ", ".join(c["vendor"] for c in _att.get("candidates") or [])
+            message = f"{host}: edge not identified, weak matches only ({names})"
         elif ver:
             names = ", ".join(m["vendor"] for m in ver)
             rule_id = f"w4f/{top['vendor']}"

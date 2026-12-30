@@ -9,6 +9,7 @@ nets: registered to Pantheon (ARIN).
 VENDOR = {'name': 'pantheon', 'deployment': 'cloud',
  'headers': {'x-pantheon-styx-hostname': None, 'x-styx-req-id': None},
  'cname': r'\.pantheonsite\.io(?:\s|$)|\.edge\.pantheon\.io(?:\s|$)',
+ 'runs_on': ['fastly'],
  'nets': [
   '23.185.0.0/24',
  ]}

@@ -17,7 +17,7 @@ publish — see AGENTS.md).
   published lists, including IPv6.
 - More signals for Vercel, Front Door, Gcore, KeyCDN, Kakao, Alibaba Cloud, Wix,
   WordPress VIP and Squarespace.
-- Signatures accept `runs_on`, for platforms served from another vendor's network.
+- Signatures accept `runs_on`, for platforms carried by another vendor's network.
 - `scripts/check_ranges.py` reports drift from the published lists.
 
 ### Fixed
@@ -25,6 +25,9 @@ publish — see AGENTS.md).
   Cloud address has that name, so they are now `google-cloud`, an origin.
 - Ranges that were wider than the published ones are narrowed (Fastly, Global
   Accelerator, CloudFront).
+- Hosts whose state is `UNKNOWN` because of tied weak matches were still named
+  after one of them in the table and SARIF. They now show as unknown, with the
+  candidates listed. CSV keeps the top match in `verdict`; check `state`.
 - Hosts that fail DNS now carry an `attribution` with state `ERROR`.
 
 ## [0.1.45] — 2026-12-30

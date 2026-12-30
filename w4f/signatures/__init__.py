@@ -178,6 +178,22 @@ def _validate_block(name: str, block) -> None:
                 f"not in {sorted(_DEPLOYMENTS)}")
 
 
+def validate_references(vendors: dict[str, dict]) -> None:
+    """Check ``product_of`` / ``runs_on`` across the assembled table.
+
+    Every name must exist, and a parent or carrier may not have one of its
+    own: that rules out cycles, where two vendors would each hide the other.
+    """
+    for name, rules in vendors.items():
+        for key in ("product_of", "runs_on"):
+            for other in rules.get(key) or []:
+                if other not in vendors:
+                    raise SignatureError(f"{name}: {key} names unknown vendor {other!r}")
+                if vendors[other].get("product_of") or vendors[other].get("runs_on"):
+                    raise SignatureError(
+                        f"{name}: {key} {other!r} is itself a product_of/runs_on vendor")
+
+
 def load_signatures(package: str = __name__) -> dict[str, dict]:
     """Discover, validate, and assemble every vendor in this package.
 
@@ -231,4 +247,4 @@ def load_extra(path: str) -> dict[str, dict]:
     return out
 
 
-__all__ = ["SignatureError", "load_signatures", "load_extra"]
+__all__ = ["SignatureError", "validate_references", "load_signatures", "load_extra"]

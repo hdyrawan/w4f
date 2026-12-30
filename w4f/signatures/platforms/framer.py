@@ -8,6 +8,7 @@ nets: registered to Framer B.V. (RIPE).
 VENDOR = {'name': 'framer', 'deployment': 'cloud',
  'headers': {'server': r'^framer/', 'framer-site-id': None},
  'cname': r'\.framer\.(?:app|website)(?:\s|$)',
+ 'runs_on': ['aws-global-accelerator'],
  'nets': [
   '31.43.160.0/23',
  ]}

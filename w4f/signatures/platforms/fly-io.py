@@ -8,6 +8,7 @@ nets: registered to Fly.io (ARIN, RIPE).
 VENDOR = {'name': 'fly-io', 'deployment': 'cloud',
  'headers': {'server': r'^fly/', 'fly-request-id': None, 'via': r'\bfly\.io\b'},
  'cname': r'\.fly\.dev(?:\s|$)',
+ 'ptr': r'\.flyio\.net(?:\s|$)',
  'nets': [
   '66.241.112.0/20', '213.188.192.0/19',
  ]}

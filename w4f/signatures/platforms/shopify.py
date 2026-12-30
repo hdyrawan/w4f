@@ -10,6 +10,7 @@ VENDOR = {'name': 'shopify', 'deployment': 'cloud',
  'headers': {'powered-by': r'^shopify\b', 'x-shopid': None, 'shopify-complexity-score': None},
  'cookies': [r'^_shopify_'],
  'cname': r'\.myshopify\.com(?:\s|$)',
+ 'runs_on': ['cloudflare'],
  'nets': [
   '23.227.38.0/24',
  ]}

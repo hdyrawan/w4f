@@ -8,4 +8,4 @@ kgns3.com is a second GSLB domain, registered to Kakao Corp (2026-12-30).
 """
 
 VENDOR = {'name': 'kakao',
- 'cname': r'kgslb\.com|kgns3\.com'}
+ 'cname': r'kgslb\.com|\.kgns3\.com(?:\s|$)'}

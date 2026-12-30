@@ -226,8 +226,8 @@ def _risk_rank(r: dict) -> int:
         return 1
     if (r.get("tls") or {}).get("mtls"):
         return 2
-    from w4f.report import origin_only, primary_match
-    if not r.get("verdict") or origin_only(r):
+    from w4f.report import no_edge, primary_match
+    if not r.get("verdict") or no_edge(r):
         return 3
     if is_weak(primary_match(r).get("categories")):
         return 4
