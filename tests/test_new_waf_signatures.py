@@ -64,7 +64,7 @@ def test_passive_negative(vendor, kw):
     ("chaitin-safeline", "<html>Request blocked by Chaitin SafeLine Web Application Firewall</html>"),
     ("dotdefender", "<html>dotDefender Blocked Your Request</html>"),
     ("airlock", "<html>The server detected a syntax error in your request.</html>"),
-    ("nemesida", "<html>Access to the site is blocked. Nemesida WAF</html>"),
+    ("nemesida", "<html><div class='nemesidawaf-bt'>Suspicious activity. 403 ACCESS IS BLOCKED</div></html>"),
     ("threatx", "<html>Forbidden - ID: 0123456789abcdef0123456789abcdef</html>"),
     ("cloudbric", "<html>Your request was blocked by Cloudbric</html>"),
     ("bitninja", "<html>Security check by BitNinja</html>"),
@@ -79,6 +79,19 @@ def test_block_positive(vendor, body):
 
 def test_block_negative_healthy_body():
     assert _block("<html><body>Welcome to our shop</body></html>", "HTTP/1.1 200 OK") is None
+
+
+@pytest.mark.parametrize("body", [
+    # a generic admin/auth block page must NOT be attributed to Nemesida
+    "<html>Access to the site is blocked by the administrator. Contact IT.</html>",
+    "<html>Your session expired; access to the site is blocked until re-login.</html>",
+    # a plain 403 must not be ThreatX
+    "<html><title>403 Forbidden</title><body>Forbidden</body></html>",
+    # a generic "request was blocked" page is none of the new vendors
+    "<html>Your request was blocked for security reasons.</html>",
+])
+def test_block_negative_generic_pages(body):
+    assert _block(body) is None
 
 
 def test_threatx_does_not_fire_on_generic_request_id_header():

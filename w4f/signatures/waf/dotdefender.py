@@ -3,8 +3,7 @@
 dotDefender (Applicure). Blocked responses carry the unique header
 `X-dotDefender-denied` and a body saying "dotDefender Blocked Your Request".
 The header name is unique, so presence is very low false-positive; it appears
-on the refusal response. Verified from the nmap http-waf-fingerprint marker
-and Applicure docs (2026-12-30).
+on the refusal response. Verified from Applicure's documented block page (2026-12-30).
 """
 
 VENDOR = {'name': 'dotdefender', 'deployment': 'on-prem',
