@@ -373,6 +373,12 @@ def cert_covers_host(host: str, cert: dict) -> bool | None:
         return None                                # IP literal: out of scope here
     except ValueError:
         pass
+    # a Unicode (U-label) host is compared against the cert's punycode A-labels
+    if any(ord(c) > 127 for c in host):
+        try:
+            host = host.encode("idna").decode("ascii").lower()
+        except (UnicodeError, ValueError):
+            pass                                   # leave as-is; never raise
     names = _cert_names(cert or {})
     if not names:
         return None

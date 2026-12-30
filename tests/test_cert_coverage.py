@@ -24,6 +24,12 @@ def test_coverage_matching(host, san, expected):
     assert cert_covers_host(host, _cert(san=san)) is expected
 
 
+def test_unicode_host_matches_punycode_san():
+    assert cert_covers_host("m\u00fcnchen.example",
+                            _cert(san="xn--mnchen-3ya.example")) is True
+    assert cert_covers_host("m\u00fcnchen.example", _cert(san="other.example")) is False
+
+
 def test_cn_fallback_when_no_san():
     assert cert_covers_host("example.com", _cert(subject="commonName=example.com")) is True
     assert cert_covers_host("other.example", _cert(subject="CN=example.com")) is False
