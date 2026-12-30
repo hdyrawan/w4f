@@ -5,6 +5,17 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [Unreleased]
+
+### Added (tooling/docs, unreleased)
+- `scripts/validate.py`: an offline attribution cross-check for a w4f `--json`
+  scan — buckets edge attributions into strong-backed / WEAK-ONLY (spoofable
+  evidence only) / CONFLICT (strong evidence names another vendor), and
+  optionally joins a user-supplied `ip,owner` file for an independent second
+  opinion. Makes no network calls and contacts no third-party service.
+- `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
+  reproduce the field-accuracy check on your own authorised data.
+
 ## [0.9.1] — 2026-12-30
 
 ### Fixed

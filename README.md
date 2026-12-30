@@ -216,7 +216,10 @@ Two honest distinctions:
 What w4f is **not**: it does not carry the largest WAF table (wafw00f and
 identYwaf cover more), it does not suggest bypass tampers (whatwaf does), and it
 is not a single Go binary at httpx's throughput. Its niche is the passive
-discipline, the exposure engine, and calibrated, benchmarked confidence.
+discipline, the exposure engine, and calibrated, benchmarked confidence. You
+don't have to take the accuracy on trust — [docs/accuracy.md][accuracy] shows
+how to cross-check w4f's answers against independent network ownership on your
+own scan.
 
 ## Active checks
 
@@ -272,4 +275,5 @@ The tests run offline against a local TLS server.
 [recipes]: https://github.com/hdyrawan/w4f/blob/main/docs/recipes.md
 [model]: https://github.com/hdyrawan/w4f/blob/main/docs/attribution-model.md
 [guide]: https://github.com/hdyrawan/w4f/blob/main/docs/vendor-signatures.md
+[accuracy]: https://github.com/hdyrawan/w4f/blob/main/docs/accuracy.md
 [signatures]: https://github.com/hdyrawan/w4f/tree/main/w4f/signatures
