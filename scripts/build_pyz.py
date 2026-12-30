@@ -5,7 +5,7 @@
     python3 dist/w4f.pyz --target example.com
 
 The zipapp bundles only the pure-Python `w4f` package. The optional accelerators
-(`cryptography`, `dnspython`) are NOT bundled — they are C/!pure and not
+(`cryptography`, `dnspython`) are NOT bundled — they are C/non-pure and not
 portable in a zipapp — so a .pyz runs in stdlib-only mode (no certificate
 parsing, no CNAME/PTR lookups). For the full signal set, `pipx install w4f[full]`.
 If the two optional packages happen to be importable from the host environment,

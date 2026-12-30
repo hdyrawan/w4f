@@ -171,7 +171,8 @@ focus is the question they leave out: *"is that edge actually in the path?"*
 |---|---|---|---|
 | **w4f** | **passive** | which edge, and is it in the path | **yes, passively** |
 | wafw00f, whatwaf, identYwaf | active | which WAF | no |
-| httpx, cdncheck | passive lookup | which CDN/cloud owns the IP | no |
+| httpx | active | general HTTP probing (status, TLS, tech) | no |
+| cdncheck | passive lookup | which CDN/cloud owns the IP | no |
 | nuclei | active | templated detection | no |
 | Wappalyzer / wappalyzergo | passive | which technologies | no |
 | CloudFlair, CloudFail | active + third-party scan APIs | find the hidden origin IP | by a different method |
