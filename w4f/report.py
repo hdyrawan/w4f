@@ -424,7 +424,7 @@ def _flag_tokens(r: dict) -> list[tuple[str, str]]:
     if r.get("cert_mismatch"):
         out.append(("CERT-MISMATCH", _CRIT))
     if _attribution(r).get("header_mismatch"):
-        out.append(("HEADER-SPOOF?", _CRIT))
+        out.append(("CDN-UNVERIFIED", _YELLOW))
     exp = (r.get("exposure") or {}).get("exposure")
     if exp == "ORIGIN_EXPOSED":
         out.append(("ORIGIN-EXPOSED", _CRIT))
@@ -707,9 +707,11 @@ def fmt_compact_block(r: dict) -> str:
         lines.append(_row2("EDGE", _wrap("UNKNOWN", _DIM)))
         if att.get("header_mismatch"):
             hm = att["header_mismatch"]
-            lines.append(_row2("spoof?", _wrap(
+            lines.append(_row2("note", _wrap(
                 f"a header claims {hm}, but no IP is in {hm}'s published "
-                f"ranges — a set header or a misconfiguration, not {hm}", _CRIT)))
+                f"ranges — cannot confirm {hm}'s edge (set header, "
+                f"misconfiguration, or an uncommon edge IP such as BYOIP)",
+                _YELLOW)))
         if att.get("candidates"):
             names = ", ".join(f"{c.get('vendor', '?')} {c.get('score', 0)}"
                               for c in att["candidates"])
@@ -832,8 +834,9 @@ def _analysis_sections(att: dict, r: dict) -> list[str]:
             hm = att["header_mismatch"]
             out.append(_row2("", _wrap(
                 f"UNKNOWN — a header claims {hm}, but no IP is in {hm}'s "
-                f"published ranges (a set header or a misconfiguration, "
-                f"not {hm})", _CRIT)))
+                f"published ranges; cannot confirm {hm}'s edge (set header, "
+                f"misconfiguration, or an uncommon edge IP such as BYOIP)",
+                _YELLOW)))
         else:
             out.append(_row2("", _wrap(
                 "UNKNOWN — only weak matches, too close to separate" if cands

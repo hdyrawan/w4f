@@ -111,9 +111,22 @@ def test_report_surfaces_the_spoof_flag_and_note():
     from w4f import report
     r = _probe(NOT_A_CDN_IP, {"server": "cloudflare"})
     flags = [t for t, _ in report._flag_tokens(r)]
-    assert "HEADER-SPOOF?" in flags
+    assert "CDN-UNVERIFIED" in flags
     block = report.fmt_block(r)
     # the verbose block explains the mismatch and names the claimed vendor
     assert "no IP is in cloudflare's published ranges" in block
     # and it does NOT confidently name cloudflare as the edge
     assert "UNKNOWN" in block
+    # the wording is factual, never an accusation (BYOIP/China are real edges)
+    assert "cannot confirm" in block
+    assert "spoof" not in block.lower()
+
+
+def test_header_only_origin_does_not_suppress_the_guard():
+    # A spoofer can set an origin-ish header (x-openresty) alongside the CDN
+    # header. A header-only origin match explains nothing about the IP, so it
+    # must NOT defer the guard — only HARD origin evidence (PTR/netblock/cname)
+    # means a real origin exposure.
+    r = _probe(NOT_A_CDN_IP, {"server": "cloudflare", "x-openresty": "1.21"})
+    assert r["attribution"]["state"] == "UNKNOWN"
+    assert r["attribution"]["header_mismatch"] == "cloudflare"

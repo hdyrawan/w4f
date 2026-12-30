@@ -57,6 +57,9 @@ AMBIGUITY_FLOOR = MEDIUM_AT
 # an address range, a certificate, or a DNS delegation. A verdict resting
 # only on the rest is a string anyone can set.
 HARD_CATEGORIES = frozenset({"netblock", "cert", "cname", "ptr"})
+# Evidence that actually identifies an ORIGIN host (mirrors the exposure
+# engine): a header an origin merely echoes identifies nothing.
+_ORIGIN_HARD = frozenset({"netblock", "ptr", "cname"})
 
 
 def is_weak(basis) -> bool:
@@ -318,17 +321,21 @@ def attribute(result: dict) -> dict:
             cand["evidence"] = evidence_for(by_vendor.get(cand["vendor"], {}))
         return attribution
 
-    # Spoof guard: the best edge rests only on a header/cookie for a vendor
-    # whose COMPLETE edge ranges do not contain this host (flagged upstream).
-    # That is not an attribution — it is a lie or a misconfiguration. Report
-    # UNKNOWN with the rejected candidate, never the vendor the header named.
+    # Range-mismatch calibration: the best edge rests only on a header/cookie
+    # for a vendor whose COMPLETE edge ranges do not contain this host (flagged
+    # upstream). A spoofable header the vendor's own network contradicts cannot
+    # carry a confident attribution — report UNKNOWN with the unconfirmed
+    # candidate recorded, never name the vendor the header claimed.
     #
-    # But defer when an ORIGIN candidate explains the IP (an EC2 PTR, say):
-    # that is not a spoof, it is an edge header seen on a directly-reachable
-    # origin — a genuine origin EXPOSURE, which the exposure engine reads from
-    # exactly this attribution. Only an unexplained IP (no origin layer) is a
-    # true spoof, and only that is downgraded.
-    _origin_explains = any(c["role"] == "origin" for c in candidates)
+    # But defer when an ORIGIN candidate HARD-explains the IP (an EC2 PTR, a
+    # netblock or an origin CNAME — never a header, which explains nothing):
+    # that is an edge header seen on a directly-reachable origin, a genuine
+    # origin EXPOSURE the exposure engine reads from exactly this attribution,
+    # not a range mismatch. Mirror exposure's own origin test ({netblock, ptr,
+    # cname}); a header-only origin match must NOT suppress the guard.
+    _origin_explains = any(
+        c["role"] == "origin" and (set(c.get("basis") or []) & _ORIGIN_HARD)
+        for c in candidates)
     if (primary.get("ranges_contradict") and primary["role"] == "edge"
             and not _origin_explains):
         attribution["state"] = STATE_UNKNOWN

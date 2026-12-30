@@ -18,16 +18,21 @@ publish — see AGENTS.md).
 
 ## [0.10.0] — unreleased
 
-### Added
-- **Spoofed-header guard.** A vendor whose signature sets `ranges_complete`
-  publishes its FULL edge address space (Cloudflare, Fastly). A match that
-  rests only on a spoofable `Server` header or cookie, while the host's public
-  IP is in NONE of that vendor's published ranges, is now reported `UNKNOWN`
-  with a `header_mismatch` field and a `HEADER-SPOOF?` flag — a set header or a
-  misconfiguration, not that vendor's edge — instead of a (low-confidence)
-  attribution. A real edge is unaffected (its IP is in the ranges), hard CNAME
-  or cert evidence overrides the guard, and a header seen on an identified
-  origin stays attributed so the exposure engine can flag the leak.
+### Changed
+- **Range-mismatch calibration.** A vendor whose signature sets the new
+  `ranges_complete` key publishes its FULL, authoritative edge address space
+  (Cloudflare, Fastly). When a match rests only on a spoofable `Server` header
+  or cookie AND the host's public IP is in NONE of that vendor's published
+  ranges, w4f no longer gives a (low-confidence) attribution: it reports
+  `UNKNOWN` with a `header_mismatch` field and a neutral `CDN-UNVERIFIED` flag,
+  because a spoofable header the vendor's own network does not support cannot
+  confirm its edge. The usual real edge is caught by netblock and is
+  unaffected; hard CNAME/cert evidence overrides the calibration; and an edge
+  header seen on a hard-identified origin (EC2 PTR, etc.) stays attributed so
+  the exposure engine still flags the origin leak. The report states the fact
+  without accusing — the out-of-range IP may be a set header, a
+  misconfiguration, or an uncommon real edge IP (BYOIP or a regional partner
+  network), so w4f says "cannot confirm", not "spoofed".
 
 ## [0.9.1] — 2026-12-30
 

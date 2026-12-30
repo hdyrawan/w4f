@@ -683,7 +683,7 @@ def fingerprint(result: dict) -> list[dict]:
             ips.append((ip, ipaddress.ip_address(ip)))
         except ValueError:
             pass
-    # Globally routable addresses only — the spoof guard can judge a vendor's
+    # Globally routable addresses only — the range check can judge a vendor's
     # published ranges against these; a private/CGNAT-only host says nothing.
     public_ips = [addr for _, addr in ips if addr.is_global]
 
@@ -764,20 +764,23 @@ def fingerprint(result: dict) -> list[dict]:
             # SecureSphere); there only an observed block page can say which.
             if rules.get("deployment"):
                 match["deployment"] = rules["deployment"]
-            # Spoof / misconfiguration guard. A vendor flagged ranges_complete
+            # Range-mismatch calibration. A vendor flagged ranges_complete
             # publishes its FULL edge address space (Cloudflare, Fastly), so a
-            # real edge of theirs is always caught by netblock. A match that
-            # rests only on a header or cookie, while the host has a public IP
-            # in NONE of those ranges, is therefore not that vendor's edge — a
-            # Server header anyone can set, or a proxy echoing one. Flag it so
-            # attribution refuses to name the vendor on spoofable evidence that
-            # the vendor's own network contradicts.
+            # real edge of theirs is almost always caught by netblock. A match
+            # resting only on a header or cookie, while the host's public IP is
+            # in NONE of those ranges, cannot be confirmed as that vendor's
+            # edge — a Server header anyone can set, a proxy echoing one, a
+            # misconfiguration, or an uncommon edge IP (BYOIP / a regional
+            # partner network). Flag it so attribution does not name the vendor
+            # on spoofable evidence the vendor's own network does not support.
             if (rules.get("ranges_complete")
                     and not (cats & {"netblock", "cert", "cname", "ptr"})
                     and public_ips and not in_vendor_range):
                 match["ranges_contradict"] = True
-                note = (f"note: header claims {name} but no IP is in {name}'s "
-                        f"published ranges (possible spoof or misconfiguration)")
+                note = (f"note: a header claims {name}, but no IP is in "
+                        f"{name}'s published ranges — cannot confirm {name}'s "
+                        f"edge (set header, misconfiguration, or an uncommon "
+                        f"edge IP such as BYOIP)")
                 match["evidence"].append(note)
                 match["evidence_items"].append(
                     {"category": "headers", "detail": note})

@@ -141,7 +141,7 @@ def _validate_vendor(v: dict) -> None:
         raise SignatureError(
             f"{name}: deployment {v['deployment']!r} not in {sorted(_DEPLOYMENTS)}")
     if "ranges_complete" in v:
-        # The spoof guard trusts this to mean "every real edge IP of this
+        # The range-mismatch check trusts this to mean "every real edge IP of this
         # vendor is in `nets`". It is meaningless, and a trap, without nets.
         if not isinstance(v["ranges_complete"], bool):
             raise SignatureError(f"{name}: ranges_complete must be a bool")
