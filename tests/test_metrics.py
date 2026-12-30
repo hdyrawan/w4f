@@ -26,17 +26,27 @@ def test_basic_counts_and_format():
     rs = [_r("a:443"), _r("b:443", vendor=None, state="UNKNOWN", exposure="DIRECT", verdict=[]),
           _r("c:443", vendor=None, state="ERROR", error="timeout", exposure="UNKNOWN", verdict=[])]
     m = _parse(report.metrics_doc(rs))
-    assert m["w4f_hosts_total"] == 3
-    assert m["w4f_errors_total"] == 1
+    assert m["w4f_hosts"] == 3
+    assert m["w4f_errors"] == 1
     assert m['w4f_exposure{state="PROTECTED"}'] == 1
     assert m['w4f_exposure{state="DIRECT"}'] == 1
     assert m['w4f_edge{vendor="cloudflare"}'] == 1
 
 
+def test_unknown_with_verdict_is_not_counted_as_an_edge():
+    # state UNKNOWN but verdict non-empty (weak close call) must not be named an
+    # edge — metrics must agree with fmt_rollup and the attribution model
+    r = _r("a:443", vendor=None, state="UNKNOWN",
+           verdict=[{"vendor": "vendor_a", "categories": ["headers"]}])
+    out = report.metrics_doc([r])
+    assert "w4f_edge{" not in out      # no edge named
+    assert 'w4f_exposure{state="UNKNOWN"}' in out
+
+
 def test_regressions_series_only_with_baseline():
     rs = [_r("a:443")]
-    assert "w4f_regressions_total" not in report.metrics_doc(rs)
-    assert "w4f_regressions_total 2" in report.metrics_doc(rs, regressions=2)
+    assert "w4f_regressions" not in report.metrics_doc(rs)
+    assert "w4f_regressions 2" in report.metrics_doc(rs, regressions=2)
 
 
 def test_exposure_and_origin_and_inconsistent_counts():
@@ -44,8 +54,8 @@ def test_exposure_and_origin_and_inconsistent_counts():
              origin_candidates=[{"name": "x"}, {"name": "y"}])]
     m = _parse(report.metrics_doc(rs))
     assert m['w4f_exposure{state="ORIGIN_EXPOSED"}'] == 1
-    assert m["w4f_inconsistent_total"] == 1
-    assert m["w4f_origin_candidates_total"] == 2
+    assert m["w4f_inconsistent"] == 1
+    assert m["w4f_origin_candidates"] == 2
 
 
 def test_label_values_are_escaped():
