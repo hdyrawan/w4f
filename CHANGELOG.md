@@ -5,6 +5,17 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.8.0] — unreleased
+
+### Added
+- **Certificate-coverage check** (`cert_mismatch`): flags when the presented TLS
+  certificate does not cover the scanned hostname (RFC 6125 wildcard matching
+  against the cert's SANs, or the subject CN when it has none) — a
+  default/fallback backend, a misconfigured edge, or a leaked origin cert.
+  Surfaced in the table, the per-host block, `--json`, and a `w4f/cert-mismatch`
+  SARIF finding. Passive (uses the cert already fetched); only set when
+  decidable; verified zero false positives across a diverse real-world sweep.
+
 ## [0.7.1] — 2026-12-30
 
 ### Fixed

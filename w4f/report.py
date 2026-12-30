@@ -276,6 +276,10 @@ def fmt_block(r: dict) -> str:
         # a wildcard cert can carry 50+ SANs — that one line used to bury the
         # whole block; the full list stays in --json
         lines.append(_row("  san", _san_summary(cert, limit=6) or "-"))
+    if r.get("cert_mismatch"):   # independent of the cert block: a miss matters
+        pf = ", ".join(r["cert_mismatch"].get("presented_for") or [])
+        lines.append(_row("!cert", _wrap(
+            f"does NOT cover {r['host']} — presented for: {pf[:70]}", _CRIT)))
     if cert.get("days_remaining") is not None:
         lines.append(
             _row(
@@ -417,6 +421,8 @@ def _flag_tokens(r: dict) -> list[tuple[str, str]]:
         out.append((f"ERR {r['error']}".rstrip(), _CRIT))
     if r.get("interception"):
         out.append(("INTERCEPTED", _CRIT))
+    if r.get("cert_mismatch"):
+        out.append(("CERT-MISMATCH", _CRIT))
     exp = (r.get("exposure") or {}).get("exposure")
     if exp == "ORIGIN_EXPOSED":
         out.append(("ORIGIN-EXPOSED", _CRIT))
@@ -777,7 +783,7 @@ def needs_detail_block(r: dict) -> bool:
     att = _attribution(r)
     if att.get("state") != ATT.STATE_ATTRIBUTED:
         return True
-    if r.get("error") or r.get("block") or r.get("interception"):
+    if r.get("error") or r.get("block") or r.get("interception") or r.get("cert_mismatch"):
         return True
     if (r.get("tls") or {}).get("mtls"):
         return True
@@ -1344,6 +1350,22 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
                 "ruleId": "w4f/origin-exposed",
                 "level": "warning",
                 "message": {"text": f"{host}: {_exp.get('reason', '')}"},
+                "locations": [{"physicalLocation": {
+                    "artifactLocation": {"uri": _sarif_uri(host, r.get("port"))},
+                    "region": {"startLine": 1}}}],
+                "properties": props,
+            })
+        if r.get("cert_mismatch"):
+            _rule("w4f/cert-mismatch", "cert-mismatch",
+                  "the presented TLS certificate does not cover the scanned "
+                  "hostname — a misconfigured edge, a default/fallback backend, "
+                  "or a leaked origin certificate", "warning")
+            _pf = ", ".join(r["cert_mismatch"].get("presented_for") or [])
+            sarif_results.append({
+                "ruleId": "w4f/cert-mismatch",
+                "level": "warning",
+                "message": {"text": f"{host}: certificate does not cover {host}"
+                                    f" (presented for: {_pf})"},
                 "locations": [{"physicalLocation": {
                     "artifactLocation": {"uri": _sarif_uri(host, r.get("port"))},
                     "region": {"startLine": 1}}}],

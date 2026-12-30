@@ -329,6 +329,56 @@ def _parse_cert(der: bytes) -> dict | None:
     }
 
 
+def _cert_names(cert: dict) -> list[str]:
+    """DNS names the cert vouches for: its SANs, or the subject CN if it has no
+    SAN (legacy). Lowercased, de-duplicated, order preserved."""
+    san = cert.get("san")
+    names = san if isinstance(san, list) else [s for s in str(san or "").replace(" ", "").split(",") if s]
+    if not names:
+        m = re.search(r"(?:^|,)\s*(?:cn|commonname)\s*=\s*([^,]+)", str(cert.get("subject", "")), re.I)
+        if m:
+            names = [m.group(1).strip()]
+    seen, out = set(), []
+    for n in names:
+        n = str(n).strip().lower().rstrip(".")
+        if n and n not in seen:
+            seen.add(n)
+            out.append(n)
+    return out
+
+
+def _name_matches(host: str, pattern: str) -> bool:
+    """RFC 6125 name match: exact, or a left-most single-label wildcard.
+
+    ``*.example.com`` matches ``api.example.com`` but NOT ``example.com`` (no
+    bare match) nor ``a.b.example.com`` (one label only). The wildcard is only
+    honoured in the left-most label.
+    """
+    if pattern == host:
+        return True
+    if pattern.startswith("*.") and "*" not in pattern[2:]:
+        suffix = pattern[1:]                       # ".example.com"
+        if host.endswith(suffix):
+            left = host[: -len(suffix)]
+            return bool(left) and "." not in left   # exactly one extra label
+    return False
+
+
+def cert_covers_host(host: str, cert: dict) -> bool | None:
+    """Does this certificate vouch for ``host``? None when it can't be decided
+    (no cert names, or an IP-literal host — IP SANs are a separate matter)."""
+    host = (host or "").lower().strip(".")
+    try:
+        ipaddress.ip_address(host)
+        return None                                # IP literal: out of scope here
+    except ValueError:
+        pass
+    names = _cert_names(cert or {})
+    if not names:
+        return None
+    return any(_name_matches(host, n) for n in names)
+
+
 def _unverified_ctx() -> ssl.SSLContext:
     """Public-API unverified context (fingerprinting needs to read certs that
     chain validation would reject — self-signed, expired, wrong hostname).
@@ -1166,6 +1216,12 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
                 if k in cert:
                     result[k] = cert[k]
             result["chain_verified"] = tls.get("chain_verified")
+            # does the presented cert actually cover the scanned host? A miss is
+            # a real finding: a default/fallback backend, a misconfigured edge,
+            # or an origin's own cert leaking. Only set when decidable.
+            if cert_covers_host(host, cert) is False:
+                result["cert_mismatch"] = {
+                    "host": host, "presented_for": _cert_names(cert)[:8]}
         result["mtls"] = tls.get("mtls", False)
         result["verdict"] = fingerprint(result)
         # The edge may have answered the NORMAL request with its own block

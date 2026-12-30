@@ -80,6 +80,20 @@ These keys appear only when they apply, so read them with `.get()` in Python:
 | `interception` | a TLS inspection device on the scanner's network answered |
 | `evidence_split` | a redirect led to another host, so the DNS and HTTP evidence describe different hosts |
 
+## Certificate coverage
+
+`cert_mismatch` is set when the presented TLS certificate does not vouch for the
+scanned hostname (checked with RFC 6125 wildcard rules against the cert's SANs,
+or its subject CN when it has no SAN). A miss is a real finding — a
+default/fallback backend, a misconfigured edge, or an origin's own certificate
+leaking. It is only set when decidable (not for an IP-literal host, and not when
+the cert carries no names). An affected host raises a `w4f/cert-mismatch` SARIF
+finding.
+
+```json
+"cert_mismatch": {"host": "www.example.com", "presented_for": ["default.hoster.net", "*.hoster.net"]}
+```
+
 ## Errors
 
 `error` is a readable message and `error_class` is a stable value for scripts.
