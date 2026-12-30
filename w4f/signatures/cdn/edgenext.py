@@ -8,4 +8,4 @@ Observed 2026-12-30.
 """
 
 VENDOR = {'name': 'edgenext', 'deployment': 'cloud',
- 'cname': r'edgenextcname\.com'}
+ 'cname': r'(?:^|[\s.])edgenextcname\.com(?:\s|$)'}

@@ -31,6 +31,6 @@ VENDOR = {'name': 'fortiweb',
            {'title': r'tidak tersedia.*url|url.*tidak tersedia', 'priority': 21}],
           # FortiWeb Cloud (WAF-as-a-Service): onboarding delegates the
           # customer host to <app>.P<id>.fortiwebcloud.net (Fortinet docs).
-          'cname': r'fortiwebcloud\.net',
+          'cname': r'(?:^|[\s.])fortiwebcloud\.net(?:\s|$)',
           'headers': {'server': 'fortiweb|fortigate'},
           'cookies': ['^FORTIWAFSID=', '^cookiesession1=']}

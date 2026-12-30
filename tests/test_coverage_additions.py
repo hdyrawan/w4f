@@ -39,15 +39,18 @@ def test_edgenext_cname_matches():
 def test_edgenext_cname_negative():
     assert "edgenext" not in _probe(cname=["foo.example.com"])
     assert "edgenext" not in _probe(cname=["edgenext.com"])  # vendor site, not the delegation domain
+    # domain-boundary anchored: a registrable lookalike must not match
+    assert "edgenext" not in _probe(cname=["x.notedgenextcname.com"])
 
 
 # --- Azure Static Web Apps (platform) ---------------------------------------
 def test_azure_static_web_apps_cname_matches():
-    assert "azure-static-web-apps" in _probe(cname=["brave-mushroom-03262e610.5.azurestaticapps.net"])
+    assert "azure-static-web-apps" in _probe(cname=["calm-forest-0a1b2c3d4.5.azurestaticapps.net"])
 
 
 def test_azure_static_web_apps_negative():
     assert "azure-static-web-apps" not in _probe(cname=["something.azurewebsites.net"])
+    assert "azure-static-web-apps" not in _probe(cname=["x.myazurestaticapps.net"])
 
 
 # --- FortiWeb Cloud CNAME (extends the fortiweb WAF signature) ---------------
@@ -57,3 +60,6 @@ def test_fortiweb_cloud_cname_matches():
 
 def test_fortiweb_cname_negative():
     assert "fortiweb" not in _probe(cname=["acme.com.cdn.example.net"])
+    # registrable and suffix lookalikes of the WAF delegation domain must not match
+    assert "fortiweb" not in _probe(cname=["x.myfortiwebcloud.net"])
+    assert "fortiweb" not in _probe(cname=["x.fortiwebcloud.net.attacker.example"])

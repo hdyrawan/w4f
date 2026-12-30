@@ -8,4 +8,4 @@ Observed 2026-12-30.
 """
 
 VENDOR = {'name': 'azure-static-web-apps', 'deployment': 'cloud',
- 'cname': r'azurestaticapps\.net'}
+ 'cname': r'(?:^|[\s.])azurestaticapps\.net(?:\s|$)'}
