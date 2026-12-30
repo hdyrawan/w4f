@@ -18,6 +18,10 @@ by replacing the value with X's (`server: XXXXXXX`). Header cloaking is
 offered by several WAF vendors, so attributing it to FortiWeb would trade a
 false negative for a false positive; it surfaces on the console `leads` line
 instead.
+
+FortiWeb Cloud (WAF-as-a-Service) additionally delegates the protected host
+to `<app>.P<id>.fortiwebcloud.net` (Fortinet onboarding docs), a vendor-owned
+delegation domain — matched passively via that CNAME.
 """
 
 VENDOR = {'name': 'fortiweb',
@@ -25,5 +29,8 @@ VENDOR = {'name': 'fortiweb',
  # the title — an Indonesian-locale appliance returns "The URL Request Tidak Tersedia".
  'block': [{'title': r'the url you requested has been blocked', 'priority': 20},
            {'title': r'tidak tersedia.*url|url.*tidak tersedia', 'priority': 21}],
+          # FortiWeb Cloud (WAF-as-a-Service): onboarding delegates the
+          # customer host to <app>.P<id>.fortiwebcloud.net (Fortinet docs).
+          'cname': r'fortiwebcloud\.net',
           'headers': {'server': 'fortiweb|fortigate'},
           'cookies': ['^FORTIWAFSID=', '^cookiesession1=']}

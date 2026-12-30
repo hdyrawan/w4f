@@ -16,6 +16,22 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.12.0] — unreleased
+
+### Added
+- **Four coverage additions**, each surfaced as "unknown edge" by a passive
+  sweep of diverse public hosts and promoted on a distinctive, vendor-owned
+  signal:
+  - **FortiWeb Cloud** (WAF-as-a-Service) — extends the `fortiweb` signature
+    with the `fortiwebcloud.net` delegation CNAME (Fortinet onboarding issues
+    `<app>.P<id>.fortiwebcloud.net`). A FortiWeb-Cloud-fronted host that passed
+    silently now attributes to the WAF.
+  - **`apisix`** (gateway) — Apache APISIX's default `Server: APISIX[/version]`
+    token, mirroring the `kong` model (on-prem middleware).
+  - **`edgenext`** (CDN) — the `edgenextcname.com` delegation CNAME.
+  - **`azure-static-web-apps`** (platform) — the `*.azurestaticapps.net` product
+    domain, distinct from azure-frontdoor / azure-app-service.
+
 ## [0.11.0] — 2026-12-30
 
 ### Added
