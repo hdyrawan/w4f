@@ -2,7 +2,7 @@
 
 Indusface AppTrana (India; cloud WAF / CDN, Tata-backed — the edge also
 stamps `x-tata-request-id`). Customers CNAME to `<host>.induscdn.com`.
-Observed on customer bank sites (2026-12-30).
+Observed on customer sites (2026-12-30).
 """
 
 VENDOR = {'name': 'indusface', 'deployment': 'cloud',

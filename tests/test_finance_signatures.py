@@ -33,19 +33,19 @@ def C(n): return {"cname": [n]}
 
 POSITIVE = [
     ("f5-distributed-cloud", H("server", "volt-adc")),
-    ("f5-distributed-cloud", H("x-volterra-location", "jk1-jkt")),
-    ("f5-distributed-cloud", C("ves-io-a694111a-0a4d-4c5f-a19c-4d1c3e5befc7.ac.vh.ves.io")),
-    ("radware-cloud", C("f1df036e.v1.radwarecloud.net")),
+    ("f5-distributed-cloud", H("x-volterra-location", "region1")),
+    ("f5-distributed-cloud", C("ves-io-00000000-0000-0000-0000-000000000000.ac.vh.ves.io")),
+    ("radware-cloud", C("example.v1.radwarecloud.net")),
     ("radware-cloud", {"cname": ["x.radwarecloud.io"]}),
     ("hostinger", H("server", "hcdn")),
     ("hostinger", H("x-hcdn-request-id", "abc-dci-edg")),
     ("hostinger", H("platform", "hostinger")),
     ("hostinger", C("www.site.com.cdn.hstgr.net")),
     ("hinet-cdn", H("server", "hinetcdn")),
-    ("hinet-cdn", C("www-cbc.cdn.hinet.net")),
+    ("hinet-cdn", C("www-example.cdn.hinet.net")),
     ("indusface", C("www.site.com.induscdn.com")),
     ("siteguard", H("server", "siteguard")),
-    ("siteguard", C("ce25h67l86.waf.siteguardcloud.net")),
+    ("siteguard", C("placeholder.waf.siteguardcloud.net")),
     ("radware", H("server", "rdwr")),             # on-prem Alteon/AppWall token
     ("imperva", H("x-cdn", "Imperva")),           # strengthened from incap-only
 ]
@@ -65,6 +65,8 @@ NEGATIVE = [
     ("indusface", C("induscdn.com.example.org")),
     ("siteguard", C("siteguardcloud.net.example.org")),
     ("radware", H("server", "nginx")),
+    # rdwr header + a look-alike that embeds the cloud domain mid-name
+    ("radware-cloud", {"cname": ["x.radwarecloud.net.evil.com"], "headers": {"server": "rdwr"}}),
 ]
 
 
@@ -81,7 +83,7 @@ def test_negative(vendor, sig):
 def test_f5_xc_header_alone_is_attributed_not_unknown():
     # regression: x-volterra-location (F5-exclusive) must win over a weak f5
     # TS cookie and a generic envoy header, not collapse to a weak-tie UNKNOWN.
-    att = _att(headers={"x-volterra-location": "jk1-jkt",
+    att = _att(headers={"x-volterra-location": "region1",
                         "x-envoy-upstream-service-time": "12"},
                cookies=["TS0188ab2f=0102abcd; path=/"])
     assert att["state"] == ATT.STATE_ATTRIBUTED
@@ -94,7 +96,7 @@ def test_f5_xc_is_distinct_from_on_prem_f5():
 
 
 def test_radware_cloud_reports_cloudfront_as_carrier():
-    att = _att(cname=["x.v1.radwarecloud.net"],
+    att = _att(cname=["example.v1.radwarecloud.net"],
                headers={"server": "rdwr", "x-amz-cf-id": "abc",
                         "via": "1.1 abc.cloudfront.net (CloudFront)"})
     assert att["vendor"] == "radware-cloud"

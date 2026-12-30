@@ -15,4 +15,4 @@ VENDOR = {'name': 'radware-cloud', 'deployment': 'cloud',
  'cname': r'\.radwarecloud\.(?:net|io)(?:\s|$)',
  # `rdwr` is shared with on-prem Alteon/AppWall, so it is not cloud-specific:
  # the radwarecloud CNAME is required before this fires (rdwr only corroborates).
- 'requires': [{'kind': 'cname', 're': r'\.radwarecloud\.(?:net|io)'}]}
+ 'requires': [{'kind': 'cname', 're': r'\.radwarecloud\.(?:net|io)(?:\s|$)'}]}
