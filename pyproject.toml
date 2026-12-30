@@ -35,6 +35,8 @@ dev = ["pytest>=8", "cryptography", "dnspython"]
 Homepage = "https://github.com/hdyrawan/w4f"
 Repository = "https://github.com/hdyrawan/w4f"
 Issues = "https://github.com/hdyrawan/w4f/issues"
+Changelog = "https://github.com/hdyrawan/w4f/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/hdyrawan/w4f/blob/main/docs/output.md"
 
 [project.scripts]
 w4f = "w4f.cli:main"
