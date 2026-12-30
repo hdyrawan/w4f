@@ -274,6 +274,15 @@ def test_two_platforms_on_one_network_leave_the_network():
     assert sorted(_related(att)) == ["netlify", "vercel"]
 
 
+def test_weak_carrier_does_not_hide_well_evidenced_platforms():
+    kw = {"ips": ["23.227.38.65"], "cname": ["x.onrender.com", "shops.myshopify.com"]}
+    for headers in ({"powered-by": "Shopify"}, {"powered-by": "Shopify", "cf-ray": "a"}):
+        assert _att(headers=headers, **kw)["vendor"] == "shopify"
+    att = _att(ips=["23.227.38.65", "198.202.211.1"], headers={"cf-ray": "a"})
+    assert att["state"] == ATT.STATE_AMBIGUOUS
+    assert {c["vendor"] for c in att["candidates"]} == {"shopify", "webflow"}
+
+
 def test_supported_platform_and_strong_rival_are_ambiguous():
     att = _att(headers={"server": "Netlify"}, ips=["75.2.60.5", "104.16.0.10"], ptr=[GA_PTR],
                cname=["x.cdn.cloudflare.net"])
@@ -308,6 +317,12 @@ def test_weak_tie_is_unknown_in_every_output():
     assert "cloudflare" in report.fmt_compact_block(r)
     text = "\n".join(report._analysis_sections(r["attribution"], r))
     assert "too close" in text and "kong" in text and "no signature matched" not in text
+    md = report.md_doc([dict(r, resolved={"ips": r["ips"]})])
+    assert "unknown, weak matches" in md and "edge unknown" in md
+    from w4f.cli import display_order
+    known = _host(ips=["23.227.38.65"])
+    known["hostport"] = "z.example.com:443"
+    assert display_order([r, known], "edge") == [known, r]
     s = json.loads(report.sarif_doc([r]))["runs"][0]["results"][0]
     assert s["ruleId"] == "w4f/unknown-edge" and s["level"] == "note"
 

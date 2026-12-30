@@ -142,14 +142,19 @@ def _split_related(edges: list[dict], by_vendor: dict) -> tuple[list, list, dict
     own = [(c, nets) for c, nets in carried
            if _speaks_for_itself(by_vendor.get(c["vendor"], {}))]
     for cand, nets in carried:
-        # two platforms claiming one network leave the network as the answer
-        if (cand, nets) in own and not any(
-                nets & other for c, other in own if c is not cand):
-            hidden |= nets
-            support[cand["vendor"]] = max(
-                c["score"] for c in edges if c["vendor"] in nets)
-        else:
+        carrier = max(c["score"] for c in edges if c["vendor"] in nets)
+        sharing = [c["score"] for c, other in own if nets & other]
+        if (cand, nets) not in own:
             hidden.add(cand["vendor"])
+        elif len(sharing) == 1:
+            hidden |= nets
+            support[cand["vendor"]] = carrier
+        elif carrier >= max(sharing):
+            # several platforms claim one network: it is the safer answer
+            hidden.add(cand["vendor"])
+        else:
+            # unless they are better evidenced, and then they compete
+            hidden |= nets
     rivals = [c for c in edges if c["vendor"] not in hidden]
     rivals.sort(key=lambda c: -max(c["score"], support.get(c["vendor"], 0)))
     return rivals, [c for c in edges if c["vendor"] in hidden], support

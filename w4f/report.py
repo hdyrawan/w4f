@@ -1022,7 +1022,9 @@ def _fmt_md_block(r: dict) -> str:
         if interesting:
             lines.append(f"- **Headers**: {_md(', '.join(interesting))}")
     if ver:
-        lines.append("- **Verdict**:")
+        lines.append("- **Verdict**: edge unknown, these matches are weak and tied:"
+                     if _attribution(r).get("state") == ATT.STATE_UNKNOWN
+                     else "- **Verdict**:")
         for m in ver:
             lines.append(f"  - {_md(m['vendor'])} — " + _md("; ".join(m["evidence"])))
     else:
@@ -1042,6 +1044,8 @@ def md_doc(results: list[dict]) -> str:
         ip = _md(", ".join((r.get("resolved") or {}).get("ips", ["-"])[:2]))
         ver = r.get("verdict") or []
         verdict = _md(fmt_verdict(ver))
+        if ver and _attribution(r).get("state") == ATT.STATE_UNKNOWN:
+            verdict = f"unknown, weak matches: {verdict}"
         issuer = _md((r.get("tls") or {}).get("cert") and (r["tls"]["cert"].get("issuer_org") or "-") or "-")
         mtls = "**mTLS!**" if r.get("mtls") else ""
         err = _md(r.get("error") or "")

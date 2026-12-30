@@ -18,6 +18,9 @@ publish — see AGENTS.md).
 - More signals for Vercel, Front Door, Gcore, KeyCDN, Kakao, Alibaba Cloud, Wix,
   WordPress VIP and Squarespace.
 - Signatures accept `runs_on`, for platforms carried by another vendor's network.
+- Signature references are checked at startup. A `W4F_SIGNATURES` file is rejected
+  if `product_of` or `runs_on` names an unknown vendor, or one that has a
+  `product_of` or `runs_on` itself.
 - `scripts/check_ranges.py` reports drift from the published lists.
 
 ### Fixed
@@ -27,7 +30,7 @@ publish — see AGENTS.md).
   Accelerator, CloudFront).
 - Hosts whose state is `UNKNOWN` because of tied weak matches were still named
   after one of them in the table and SARIF. They now show as unknown, with the
-  candidates listed. CSV keeps the top match in `verdict`; check `state`.
+  candidates listed, also in Markdown and `--sort edge`. CSV keeps the top match in `verdict`; check `state`.
 - Hosts that fail DNS now carry an `attribution` with state `ERROR`.
 
 ## [0.1.45] — 2026-12-30

@@ -58,7 +58,7 @@ interpretation, stored on the result as `attribution`:
 | `basis` | the categories behind the score |
 | `role` | `edge` (sits in front) or `origin` (the stack being fronted) |
 | `deployment` | `cloud` / `on-prem` / `origin`, when the vendor declares one |
-| `alternatives` | competing **edge** candidates, weaker than the primary |
+| `alternatives` | competing **edge** candidates, ranked below the primary |
 | `layers` | candidates *underneath* the edge (origin stacks) — the stack, not rivals |
 | `related` | matches that are part of the named edge: its add-ons (`cloudflare-waf` under `cloudflare`) or the network it runs on (`aws-global-accelerator` under `netlify`) |
 | `candidates` | on `AMBIGUOUS`, the candidates that could not be separated |
@@ -83,7 +83,7 @@ loses the decision the reader has to make.
 | state | meaning |
 |---|---|
 | `ATTRIBUTED` | one candidate is best-evidenced; the vendor is named |
-| `AMBIGUOUS` | two or more **edge** candidates within 8 points, both ≥ 30 — reported side by side instead of silently picking the higher |
+| `AMBIGUOUS` | two or more **edge** candidates within 8 points, both ≥ 30 (a platform counts with its network's score, see 5 below) — reported side by side instead of silently picking the higher |
 | `UNKNOWN` | scanned, nothing matched. A real finding: the observations are the lead for the next signature |
 | `INTERCEPTED` | something on the **scanner's** path re-signed the connection. Never carries a vendor attribution |
 | `ERROR` | the host could not be probed **and** no independent evidence survived |

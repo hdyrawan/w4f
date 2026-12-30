@@ -241,9 +241,10 @@ def display_order(results: list[dict], mode: str) -> list[dict]:
     if mode == "host":
         return sorted(results, key=lambda r: r["hostport"])
     if mode == "edge":
-        from w4f.report import primary_match
+        from w4f.report import no_edge, primary_match
         return sorted(results, key=lambda r: (
-            primary_match(r).get("vendor", "~unknown"), r["hostport"]))
+            "~unknown" if no_edge(r) else primary_match(r).get("vendor", "~unknown"),
+            r["hostport"]))
     return sorted(results, key=lambda r: (_risk_rank(r), r["hostport"]))
 
 
