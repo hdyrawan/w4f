@@ -16,6 +16,21 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.10.3] — unreleased
+
+### Fixed
+- **Range-mismatch calibration no longer flags real BYOIP / partner-network
+  edges.** A passive sweep of popular sites showed the v0.10.0 calibration
+  wrongly reported `CDN-UNVERIFIED` for genuine edges on uncommon IPs:
+  Cloudflare BYOIP (a site announcing its own IP range through Cloudflare) and
+  Fastly serving GitHub Pages on GitHub's own range. Both still answer with the
+  vendor's distinctive operational headers (`cf-ray`, `x-served-by`). The
+  calibration now fires ONLY when a match rests on the generic `server` header
+  alone — no distinctive operational header and no cookie — which is the shape
+  of a lazily-set `Server` string and never that of a real edge. Lazy-spoof
+  protection is retained for Cloudflare, Fastly and CloudFront; real edges on
+  uncommon IPs are no longer downgraded.
+
 ## [0.10.2] — 2026-12-30
 
 ### Changed

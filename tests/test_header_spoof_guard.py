@@ -44,7 +44,8 @@ def test_spoofed_cloudflare_header_is_not_attributed():
 
 
 def test_spoofed_fastly_header_is_not_attributed():
-    r = _probe(NOT_A_CDN_IP, {"server": "fastly", "x-served-by": "cache-abc"})
+    # a bare Server header — a real Fastly edge would also send x-served-by
+    r = _probe(NOT_A_CDN_IP, {"server": "fastly"})
     assert r["attribution"]["state"] == "UNKNOWN"
     assert r["attribution"]["header_mismatch"] == "fastly"
 
@@ -136,7 +137,7 @@ def test_cloudfront_range_mismatch():
     # CloudFront is ranges_complete (no customer BYOIP). A cloudfront header on
     # a non-CloudFront public IP cannot be confirmed; a real in-range edge is.
     CF_FRONT_IP = "13.32.0.5"   # inside CloudFront's 13.32.0.0/15
-    spoof = _probe(NOT_A_CDN_IP, {"server": "cloudfront", "x-amz-cf-id": "abc"})
+    spoof = _probe(NOT_A_CDN_IP, {"server": "cloudfront"})
     assert spoof["attribution"]["state"] == "UNKNOWN"
     assert spoof["attribution"]["header_mismatch"] == "aws-cloudfront"
     real = _probe(CF_FRONT_IP, {"server": "cloudfront", "x-amz-cf-id": "abc"})
@@ -157,3 +158,43 @@ def test_cdn_unverified_surfaces_in_html_and_metrics():
     # a clean host alone emits the gauge at 0 and no finding tag
     assert "w4f_header_mismatch 0" in report.metrics_doc([good])
     assert "CDN-UNVERIFIED" not in report._finding_tags(good)
+
+
+def test_distinctive_operational_header_means_real_edge_byoip():
+    # A real edge on an uncommon IP (Cloudflare BYOIP, e.g. Stack Overflow on
+    # its own 198.252.x range) still answers with the vendor's operational
+    # header (cf-ray). That is NOT a lazy spoof — stay attributed, never
+    # CDN-UNVERIFIED. Empirical false positive found on a real sweep.
+    r = _probe(NOT_A_CDN_IP, {"server": "cloudflare", "cf-ray": "abc123-SIN"})
+    assert r["attribution"]["state"] == "ATTRIBUTED"
+    assert r["attribution"]["vendor"] == "cloudflare"
+    assert "header_mismatch" not in r["attribution"]
+
+
+def test_fastly_served_byoip_range_stays_attributed():
+    # Fastly serving GitHub Pages on GitHub's own 185.199.108.0/22 answers with
+    # x-served-by (a distinctive Fastly header), not a bare Server. Stay
+    # attributed. Empirical false positive found on a real sweep.
+    r = _probe(NOT_A_CDN_IP, {"x-served-by": "cache-iad-kcgs7200139-IAD",
+                              "x-cache": "HIT", "via": "1.1 varnish"})
+    assert r["attribution"]["state"] == "ATTRIBUTED"
+    assert r["attribution"]["vendor"] == "fastly"
+
+
+def test_cdn_cookie_also_means_real_edge():
+    # a real Cloudflare edge sets __cf_bm; a cookie match is not a bare-Server
+    # lazy spoof, so stay attributed.
+    bare = _probe(NOT_A_CDN_IP, {"server": "cloudflare"})
+    assert bare["attribution"]["state"] == "UNKNOWN"   # bare -> still flagged
+    r3 = {"host": "h", "hostport": "h:443", "port": 443, "ips": [NOT_A_CDN_IP],
+          "cname": [], "ptr": [], "error": None,
+          "tls": {"tls_version": "TLSv1.3", "mtls": False,
+                  "http": {"status": "HTTP/1.1 200 OK",
+                           "headers": {"server": "cloudflare"},
+                           "set-cookie-list": ["__cf_bm=xyz; path=/"]}}}
+    from w4f.scanner import fingerprint
+    from w4f.attribution import attribute
+    r3["verdict"] = fingerprint(r3)
+    r3["attribution"] = attribute(r3)
+    assert r3["attribution"]["state"] == "ATTRIBUTED"
+    assert r3["attribution"]["vendor"] == "cloudflare"

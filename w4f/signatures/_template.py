@@ -77,13 +77,14 @@ VENDOR = {
     # Set ONLY when `nets` is this vendor's COMPLETE, authoritative edge range
     # list (e.g. a CDN that publishes every edge prefix, refreshed by
     # scripts/check_ranges.py). It arms the range-mismatch calibration: a
-    # header/cookie-only match whose public IP is in NONE of these ranges is
-    # reported UNKNOWN (CDN-UNVERIFIED) rather than attributed, because a real
-    # edge of this vendor is almost always caught by netblock. Never set it for
-    # a vendor whose published ranges are partial — it would fail to confirm
-    # real hosts. Even for a complete list, uncommon real edge IPs exist
-    # (BYOIP, regional partner networks), so the report says "cannot confirm",
-    # never "spoofed".
+    # match resting ONLY on the generic `server` header (no distinctive
+    # operational header, no cookie), whose public IP is in NONE of these
+    # ranges, is reported UNKNOWN (CDN-UNVERIFIED) rather than attributed.
+    # A real edge on an uncommon IP (BYOIP, a partner network serving e.g.
+    # GitHub Pages via Fastly) still answers with the vendor's distinctive
+    # headers (cf-ray, x-served-by, x-amz-cf-id), so it is NOT flagged — only
+    # a bare Server string on an off-range IP is. Never set it for a vendor
+    # whose published ranges are partial.
     "ranges_complete": True,
 
     # OPTIONAL — confidence weights override for the six categories

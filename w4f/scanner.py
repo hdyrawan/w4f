@@ -695,6 +695,7 @@ def fingerprint(result: dict) -> list[dict]:
         # formatted strings. Additive: `evidence` keeps its exact shape.
         items: list[dict] = []
         cats: set[str] = set()
+        matched_hdr_names: set[str] = set()   # which header NAMES matched
         for hname, hre in rules.get("headers", {}).items():
             # A trailing "*" is a PREFIX match against any header name:
             # "x-tyk-*" matches x-tyk-request-id, x-tyk-api-key, ... Exact
@@ -708,6 +709,7 @@ def fingerprint(result: dict) -> list[dict]:
                         evidence.append(f"header {hk}: {hv[:60]}")
                         items.append({"category": "headers", "detail": f"{hk}: {hv[:60]}"})
                         cats.add("headers")
+                        matched_hdr_names.add(hk.lower())
             else:
                 val = headers.get(hname)
                 if val is None:
@@ -716,6 +718,7 @@ def fingerprint(result: dict) -> list[dict]:
                     evidence.append(f"header {hname}: {val[:60]}")
                     items.append({"category": "headers", "detail": f"{hname}: {val[:60]}"})
                     cats.add("headers")
+                    matched_hdr_names.add(hname.lower())
         for cre in rules.get("cookies", []):
             for cval in set_cookies:
                 if re.search(cre, cval):
@@ -765,16 +768,20 @@ def fingerprint(result: dict) -> list[dict]:
             if rules.get("deployment"):
                 match["deployment"] = rules["deployment"]
             # Range-mismatch calibration. A vendor flagged ranges_complete
-            # publishes its FULL edge address space (Cloudflare, Fastly), so a
-            # real edge of theirs is almost always caught by netblock. A match
-            # resting only on a header or cookie, while the host's public IP is
-            # in NONE of those ranges, cannot be confirmed as that vendor's
-            # edge — a Server header anyone can set, a proxy echoing one, a
-            # misconfiguration, or an uncommon edge IP (BYOIP / a regional
-            # partner network). Flag it so attribution does not name the vendor
-            # on spoofable evidence the vendor's own network does not support.
+            # publishes its FULL edge address space (Cloudflare, Fastly,
+            # CloudFront). A real edge of theirs is caught by netblock on its
+            # own ranges — and a real edge on an UNCOMMON IP (Cloudflare BYOIP,
+            # Fastly serving GitHub Pages on GitHub's own range) still answers
+            # with the vendor's DISTINCTIVE operational headers (cf-ray,
+            # x-served-by, x-amz-cf-id). So the only shape that cannot be
+            # confirmed is a match resting on the GENERIC `server` header ALONE
+            # — no distinctive header, no cookie — on a public IP in none of
+            # the ranges: a Server string anyone can set, which a real edge
+            # would pair with its operational headers. Fire the calibration
+            # only there, so a BYOIP / partner-network edge is never flagged.
             if (rules.get("ranges_complete")
-                    and not (cats & {"netblock", "cert", "cname", "ptr"})
+                    and not (cats & {"netblock", "cert", "cname", "ptr", "cookies"})
+                    and matched_hdr_names <= {"server"}
                     and public_ips and not in_vendor_range):
                 match["ranges_contradict"] = True
                 note = (f"note: a header claims {name}, but no IP is in "
