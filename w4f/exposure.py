@@ -445,6 +445,19 @@ def assess(result: dict) -> dict:
 
     vendor = att.get("vendor")
     if not vendor:
+        # A demonstrated (non-interception) block page resolves the ambiguity: the
+        # vendor that served its OWN refusal page is the inline edge (a WAF filtered
+        # the probe), so the host is PROTECTED. The ERROR and UNKNOWN branches above
+        # reconcile block_vendor exactly the same way; the AMBIGUOUS branch must too,
+        # or an identical block page reads PROTECTED under UNKNOWN but EDGE_UNVERIFIED
+        # under AMBIGUOUS.
+        if block_vendor:
+            out["exposure"] = PROTECTED
+            out["edge"] = block_vendor
+            out["reason"] = (f"{block_vendor} returned its own block page — a WAF "
+                             f"filtered the probe (the edge was otherwise ambiguous)")
+            out["confirmed_by"] = f"block-page ({block_src})"
+            return out
         # AMBIGUOUS: two or more edge candidates too close to separate, so there
         # is no single edge whose range to check — EDGE_UNVERIFIED. Name the
         # rivals; never render "None has no published ranges".

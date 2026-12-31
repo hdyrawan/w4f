@@ -158,6 +158,31 @@ def test_ambiguous_edge_reason_names_rivals_not_none():
     assert "fastly" in out["reason"] and "akamai" in out["reason"]
 
 
+def test_ambiguous_edge_with_block_page_is_protected():
+    # A demonstrated (non-interception) block page resolves the ambiguity: the
+    # vendor that served its OWN refusal page is the inline edge, so the host is
+    # PROTECTED — same reconciliation the ERROR and UNKNOWN branches already do.
+    # Regression: the AMBIGUOUS branch used to ignore block_vendor, so an identical
+    # block page read PROTECTED under UNKNOWN but EDGE_UNVERIFIED under AMBIGUOUS.
+    def _ambig(block):
+        r = _host(headers={"server": "zzz"}, ips=["203.0.113.9"])
+        r["attribution"] = {"state": "AMBIGUOUS", "vendor": None, "role": "edge",
+                            "basis": [], "candidates": [{"vendor": "cloudflare"},
+                                                        {"vendor": "aws-cloudfront"}]}
+        if block:
+            r["block"] = block
+        return EXP.assess(r)
+
+    out = _ambig({"vendor": "cloudflare", "source": "verify", "interception": False})
+    assert out["exposure"] == EXP.PROTECTED
+    assert out["edge"] == "cloudflare"
+    # no block page -> still EDGE_UNVERIFIED (behaviour preserved)
+    assert _ambig(None)["exposure"] == EXP.EDGE_UNVERIFIED
+    # an interception page is NOT a block page: ambiguity stands
+    assert _ambig({"vendor": "cloudflare", "source": "verify",
+                   "interception": True})["exposure"] == EXP.EDGE_UNVERIFIED
+
+
 def test_sibling_names_from_cert_san_passively():
     r = _host(cert={"san": ["www.example.com", "api.example.com", "*.internal.example.com"]})
     assert EXP.sibling_names(r) == ["api.example.com", "internal.example.com"]

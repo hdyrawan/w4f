@@ -48,6 +48,15 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
   general rental-hosting zone, an origin) rather than the `gslb*` CDN edge, tagging
   a plain origin as the Sakura edge (trap #12). Each kept its real positive and
   gained a negative/collision test. Benchmark unchanged (0% FP).
+- **A `--verify` block page is now honoured when the edge is AMBIGUOUS.** The
+  exposure state machine reconciled a demonstrated (non-interception) block page to
+  PROTECTED in its ERROR and UNKNOWN branches, but the AMBIGUOUS branch (two tied
+  edge candidates, vendor=None) returned EDGE_UNVERIFIED without consulting it — so
+  an identical block page read PROTECTED under UNKNOWN yet EDGE_UNVERIFIED under
+  AMBIGUOUS. The vendor that served its own refusal page is the inline edge, which
+  also resolves the ambiguity; it now reports PROTECTED consistently. Safe direction
+  (it only ever under-reported protection, never a false PROTECTED). Found by an
+  adversarial logic-bug hunt of the verdict engine; regression-tested.
 - **Platform-hosted sites confirmed by their carrier edge are PROTECTED, not
   "spoofable"** *(staged — requires live validation before release; see note
   above)*. A platform that carries a `server:` header (Netlify, Vercel,
