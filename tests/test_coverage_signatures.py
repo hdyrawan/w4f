@@ -156,6 +156,7 @@ NEGATIVE = [
     ("hetzner", {"ptr": ["x.your-server.de.attacker.com"]}),
     ("linode", {"ptr": ["linodeusercontent.com.evil.org"]}),
     ("vultr", {"ptr": ["vultrusercontent.com.evil.org"]}),
+    ("vultr", {"ptr": ["choopa.net.evil.org"]}),
     ("scaleway", {"ptr": ["x.scw.cloud.attacker.com"]}),
     ("contabo", {"ptr": ["contaboserver.net.evil.org"]}),
     ("leaseweb", {"ptr": ["x.leaseweb.com.attacker.com"]}),
