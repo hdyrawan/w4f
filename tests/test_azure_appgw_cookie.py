@@ -28,6 +28,8 @@ def test_appgw_edge_surfaces_above_backend_origin():
 
 
 def test_unrelated_affinity_cookie_not_matched():
-    # a different vendor's affinity cookie must not trip App Gateway
-    assert fingerprint(_r(cookies=["AWSALB=xyz", "ARRAffinity=q"])) == [] or \
-        all(m["vendor"] != "azure-appgw" for m in fingerprint(_r(cookies=["AWSALB=xyz"])))
+    # other affinity cookies must NOT trip App Gateway, and the rule must stay
+    # start-anchored: App Service's ARRAffinity (substring "Affinity") and a
+    # prefixed lookalike must both miss (guards against broadening to "Affinity").
+    cookies = ["ARRAffinity=q", "AWSALB=xyz", "XApplicationGatewayAffinity=1"]
+    assert all(m["vendor"] != "azure-appgw" for m in fingerprint(_r(cookies=cookies)))
