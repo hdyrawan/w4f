@@ -5,6 +5,16 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [Unreleased]
+
+### Added
+- **More hosting-provider origin coverage: `vultr`, `scaleway`.** Matched by each
+  vendor's own default reverse-DNS zone (Vultr `*.vultrusercontent.com` + legacy
+  `*.choopa.net`; Scaleway `*.scw.cloud`) — unspoofable by a non-tenant, custom PTR
+  is a miss not a false positive. Both `deployment: origin`, live-validated. (IBM
+  Cloud and DigitalOcean were evaluated and SKIPPED: no documented vendor-owned PTR
+  pattern and no usable published netblock — insufficient passive evidence.)
+
 ## [0.34.0] — 2026-12-31
 
 ### Added

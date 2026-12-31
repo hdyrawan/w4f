@@ -140,6 +140,9 @@ POSITIVE = [
     ("hetzner", {"ptr": ["static.1.113.0.203.clients.your-server.de"]}),
     ("linode", {"ptr": ["203-0-113-9.ip.linodeusercontent.com"]}),
     ("linode", {"ptr": ["li999-99.members.linode.com"]}),
+    ("vultr", {"ptr": ["45-32-100-50.vultrusercontent.com"]}),
+    ("vultr", {"ptr": ["108.61.100.50.choopa.net"]}),
+    ("scaleway", {"ptr": ["50-100-15-51.instances.scw.cloud"]}),
 ]
 
 NEGATIVE = [
@@ -150,6 +153,8 @@ NEGATIVE = [
     ("ovh", {"ptr": ["notovh.net"]}),
     ("hetzner", {"ptr": ["x.your-server.de.attacker.com"]}),
     ("linode", {"ptr": ["linodeusercontent.com.evil.org"]}),
+    ("vultr", {"ptr": ["vultrusercontent.com.evil.org"]}),
+    ("scaleway", {"ptr": ["x.scw.cloud.attacker.com"]}),
     ("cdn77", H("server", "my-cdn77-proxy")),
     ("cdn77", IP("79.127.236.10")),
     ("cachefly", H("server", "CFS-Gateway")),
