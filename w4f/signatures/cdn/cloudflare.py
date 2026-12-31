@@ -13,7 +13,9 @@ VENDOR = {'name': 'cloudflare',
              'cf-mitigated': 'challenge|blocked'},
  'cookies': ['^__cfduid=', '^__cf_bm=', '^_cfuvid=', '^cf_chl_', '^cf_turnstile_'],
  'cert': 'cloudflare',
- 'cname': r'(?:^|\.)cloudflare(?:-ech)?\.(?:net|com)(?:\s|$)',
+ 'cname': r'(?:^|\.)cloudflare\.(?:net|com)(?:\s|$)',
+ # ECH public_name (HTTPS RR, RFC 9460): the ECH edge Cloudflare publishes.
+ 'ech': r'(?:^|\.)cloudflare-ech\.com(?:\s|$)',
  'ptr': 'cloudflare',
  'nets': [
   '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '104.16.0.0/13',

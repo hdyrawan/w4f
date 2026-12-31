@@ -778,12 +778,13 @@ def fingerprint(result: dict) -> list[dict]:
     ]).lower()
     cnames = " ".join(c.rstrip(".") for c in result.get("cname", [])).lower()
     # The ECH public_name (HTTPS RR, RFC 9460) is a vendor-owned delegation
-    # hostname just like a CNAME (e.g. cloudflare-ech.com names the ECH edge),
-    # so fold it into the cname match text — a cname rule can then claim it.
+    # hostname much like a CNAME (e.g. cloudflare-ech.com names the ECH edge).
+    # It is matched below by its OWN check against each vendor's cname regex —
+    # NOT folded into `cnames` — so the evidence line names it honestly
+    # (`ech-public-name: …`, never a blank `cname:`) and the match surface is
+    # explicit rather than silently widening every cname rule's input.
     _https = result.get("https") or {}
     _ech_pn = (_https.get("ech_public_name") or "").strip().rstrip(".").lower()
-    if _ech_pn:
-        cnames = (cnames + " " + _ech_pn).strip()
     ptrs = " ".join(result.get("ptr", [])).lower()
     ips = []
     for ip in result.get("ips", []):
@@ -855,6 +856,18 @@ def fingerprint(result: dict) -> list[dict]:
             first = (result.get("cname") or [""])[0]
             evidence.append(f"cname: {first}")
             items.append({"category": "cname", "detail": first})
+            cats.add("cname")
+        # ECH public_name (HTTPS RR) as a cname-class signal, matched ONLY by a
+        # vendor's dedicated `ech` rule — NOT every vendor's cname regex. An ECH
+        # public_name is a string the host sets unilaterally in its own config
+        # (unlike a CNAME, which the vendor must honour to serve traffic), so it
+        # is confined to explicitly-vetted ECH-provider identities
+        # (cloudflare-ech.com). Only when a real CNAME did not already claim
+        # this vendor (no double-count); reported under its own honest label.
+        ech_re = rules.get("ech")
+        if ech_re and _ech_pn and "cname" not in cats and re.search(ech_re, _ech_pn):
+            evidence.append(f"ech-public-name: {_ech_pn}")
+            items.append({"category": "cname", "detail": f"ech public_name {_ech_pn}"})
             cats.add("cname")
         ptr_re = rules.get("ptr")
         if ptr_re and re.search(ptr_re, ptrs):

@@ -22,10 +22,15 @@ publish — see AGENTS.md).
 - **HTTPS-RR evidence now feeds attribution** (v0.16.0 added it as an
   observation; this completes the arc). Two authoritative, host-published
   signals from the HTTPS (type 65) record:
-  - the ECH **public_name** is matched as a cname-class signal — a
-    boundary-anchored `cloudflare-ech.com` rule attributes the Cloudflare ECH
-    edge (lookalike-safe: a trailing-labelled `cloudflare-ech.com.evil.com`
-    does not match);
+  - the ECH **public_name** is matched as a cname-class signal by a new,
+    dedicated `ech` signature field (boundary-anchored). Because a public_name
+    is a string the host sets unilaterally in its own ECH config — unlike a
+    CNAME, which the vendor must honour to serve traffic — it is confined to
+    explicitly-vetted ECH-provider identities (`cloudflare-ech.com` →
+    cloudflare) and is NOT matched against arbitrary vendors' cname rules, so a
+    host cannot claim an unrelated edge by naming it. Lookalike-safe
+    (`cloudflare-ech.com.evil.com` does not match); evidence is reported
+    honestly as `ech-public-name: …`;
   - **ipv4hint/ipv6hint** are matched against vendor netblocks as a FALLBACK
     only — fired when the A/AAAA records are in no vendor range, catching an
     edge that serves h3 from the vendor's own IPs while the A record points

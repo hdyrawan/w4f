@@ -46,6 +46,14 @@ VENDOR = {
     # OPTIONAL — regex against any PTR of any resolved IP (lowercased).
     "ptr": r"myvendor\\.net",
 
+    # OPTIONAL — regex against the ECH public_name from the HTTPS DNS record
+    # (RFC 9460, lowercased). Scored as a cname-class signal. Set this ONLY for
+    # a real ECH-provider identity the vendor publishes (e.g. cloudflare's
+    # cloudflare-ech.com): the public_name is a string the host sets
+    # unilaterally, so it is NOT matched against the `cname` rule — confine it
+    # to a vetted edge identity here.
+    "ech": r"myvendor-ech\\.com",
+
     # OPTIONAL — IP networks the host must resolve inside of.
     "nets": [
         "203.0.113.0/24",

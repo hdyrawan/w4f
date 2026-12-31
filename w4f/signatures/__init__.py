@@ -29,7 +29,7 @@ import sys
 _ALLOWED_KEYS = {
     "name", "headers", "cookies", "cert", "cname", "ptr", "nets",
     "requires", "weights", "deployment", "block", "product_of",
-    "runs_on", "ranges_complete", "addon",
+    "runs_on", "ranges_complete", "addon", "ech",
 }
 # Keys a `block` rule (the --verify / refusal-response block page) may carry.
 # Block pages used to live in a hardcoded if-chain inside scanner.py, which
@@ -123,7 +123,7 @@ def _validate_vendor(v: dict) -> None:
             _validate_regex(f"{name}.headers.{hk}", hv)
     for i, c in enumerate(v.get("cookies") or []):
         _validate_regex(f"{name}.cookies[{i}]", c)
-    for kind in ("cert", "cname", "ptr"):
+    for kind in ("cert", "cname", "ptr", "ech"):
         if kind in v and v[kind] is not None:
             _validate_regex(f"{name}.{kind}", v[kind])
     for i, n in enumerate(v.get("nets") or []):
