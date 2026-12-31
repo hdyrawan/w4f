@@ -136,12 +136,20 @@ POSITIVE = [
     ("jd-cloud", C("www.example.com.jcloudlb.com")),
     ("oracle-cloud", IP("40.233.0.1")),
     ("oracle-cloud", IP("134.70.200.5")),
+    ("ovh", {"ptr": ["vps-db6dbcac.vps.ovh.net"]}),
+    ("hetzner", {"ptr": ["static.1.113.0.203.clients.your-server.de"]}),
+    ("linode", {"ptr": ["203-0-113-9.ip.linodeusercontent.com"]}),
+    ("linode", {"ptr": ["li999-99.members.linode.com"]}),
 ]
 
 NEGATIVE = [
     ("jd-cloud", H("x-notjdcloud-id", "1")),
     ("oracle-cloud", IP("45.33.0.1")),
     ("oracle-cloud", IP("8.8.8.8")),
+    ("ovh", {"ptr": ["myovh.net.example.org"]}),
+    ("ovh", {"ptr": ["notovh.net"]}),
+    ("hetzner", {"ptr": ["x.your-server.de.attacker.com"]}),
+    ("linode", {"ptr": ["linodeusercontent.com.evil.org"]}),
     ("cdn77", H("server", "my-cdn77-proxy")),
     ("cdn77", IP("79.127.236.10")),
     ("cachefly", H("server", "CFS-Gateway")),

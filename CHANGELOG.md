@@ -15,6 +15,13 @@ publish — see AGENTS.md).
   automatic PTR and no distinctive header, so the netblock is the sole signal;
   classified `deployment: origin` (a layer, never an edge rival), so it marks a
   directly-reachable OCI origin without masking a real edge.
+- **Hosting-provider origin coverage: `ovh`, `hetzner`, `linode`.** Three major
+  hosts were absent, so a host sitting directly on them reported no origin. Each is
+  matched by its vendor-owned DEFAULT reverse-DNS zone (OVH `*.ovh.net`, Hetzner
+  `*.your-server.de`, Linode `*.ip.linodeusercontent.com` / `*.members.linode.com`)
+  — the reverse zone is controlled by the IP's owner, so the PTR is unspoofable by a
+  non-tenant (a custom PTR is a miss, never a false positive). All `deployment:
+  origin`; `linode` is distinct from the `akamai` edge (Akamai's IaaS, not its CDN).
 
 ## [0.33.2] — 2026-12-31
 
