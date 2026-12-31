@@ -94,6 +94,16 @@ get your address blocked, so use it only where you are authorised:
 w4f --target api.example.com --verify
 ```
 
+When the probe provokes the edge's own block page, w4f folds that proof back
+into the exposure verdict: a WAF that is invisible to passive fingerprinting
+(FortiWeb and AWS WAF are the classic cases) stops reading as `DIRECT` and
+becomes `PROTECTED`, carrying `confirmed_by: block-page (verify)` so the
+confirmation is never mistaken for passive evidence. The same reconciliation
+applies to a block page the host hands back on an ordinary request
+(`confirmed_by: block-page (passive)`). A block page from a *different* vendor
+than the detected edge is treated as a conflict, never as confirmation, so a
+genuine origin exposure is never masked.
+
 ## Collect the full evidence for one host
 
 ```bash

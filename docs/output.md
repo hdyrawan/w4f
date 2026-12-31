@@ -133,7 +133,7 @@ anything extra.
 
 | State | Meaning |
 |---|---|
-| `PROTECTED` | a resolved IP is inside the detected edge's published range |
+| `PROTECTED` | a resolved IP is inside the detected edge's published range, **or** the edge returned its own block page (passive, or provoked by `--verify`) — a `confirmed_by` field records which |
 | `ORIGIN_EXPOSED` | the edge is claimed only by a spoofable header/cookie **and** the address is a raw origin — the CDN/WAF may be bypassable |
 | `EDGE_UNVERIFIED` | an edge was named but the IP can't be confirmed as the edge's (often the vendor publishes no ranges) — an honest unknown, not an accusation |
 | `DIRECT` | no edge was recognised; the host is reached directly |
