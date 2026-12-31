@@ -92,6 +92,22 @@ class TestRedirectFollowing:
         assert len(out["redirects"]) <= 3  # initial + 2 hops
         assert out["status"].startswith("HTTP/1.1 301")
 
+    def test_final_host_is_the_probed_host_not_an_unfollowed_hop(self, tls_server):
+        # When the chain is still 3xx at the redirect cap, final_host must name the
+        # host whose response we actually hold (report.py captions it "headers above
+        # are from here"), not the un-probed hop we were only pointed at. Here the
+        # last probed response (mid) 301s to a public literal that the exhausted loop
+        # never fetches; final_host must stay the probed host, never 8.8.8.8.
+        mid = tls_server(status="HTTP/1.1 301 Moved Permanently",
+                         headers=["Location: https://8.8.8.8:9/", "Server: midserver"],
+                         body=b"")
+        redir = tls_server(status="HTTP/1.1 301 Moved Permanently",
+                           headers=[f"Location: https://127.0.0.1:{mid.port}/"],
+                           body=b"")
+        out = http_get("127.0.0.1", redir.port, "/", 5.0, max_redirects=1)
+        assert out["headers"].get("server") == "midserver"   # response is mid's
+        assert out["final_host"] == "127.0.0.1"              # not "8.8.8.8"
+
     def test_redirect_with_bad_port_does_not_crash(self, tls_server):
         # urlparse(loc).port RAISES on an out-of-range/non-numeric port; a hostile
         # or misconfigured redirect must not escape http_get (which never raises),

@@ -68,6 +68,14 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
   also resolves the ambiguity; it now reports PROTECTED consistently. Safe direction
   (it only ever under-reported protection, never a false PROTECTED). Found by an
   adversarial logic-bug hunt of the verdict engine; regression-tested.
+- **`final_host` named an un-probed hop when a redirect chain hit the cap.** If the
+  loop exhausted `max_redirects` while the last response was still a 3xx, `cur_host`
+  had already advanced to the hop it pointed at (but never fetched), so `final_host`
+  named a host whose headers were never read — while `report.py` captions it "headers
+  above are from here" and the attribution engine feeds it as the `http_host`. It now
+  records the host actually probed. Not an SSRF leak (the internal-redirect guard runs
+  before the advance and was verified sound against the full bypass-vector set); found
+  by an SSRF/redirect-guard hunt; regression-tested.
 - **Platform-hosted sites confirmed by their carrier edge are PROTECTED, not
   "spoofable"** *(staged — requires live validation before release; see note
   above)*. A platform that carries a `server:` header (Netlify, Vercel,

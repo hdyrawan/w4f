@@ -953,9 +953,15 @@ def http_get(host: str, port: int, path: str, timeout: float,
 
     cur_host, cur_port, cur_path = host, port, path
     prev_host = host
+    probed_host = cur_host
     redirects: list[str] = []
     result: dict = {"status": "ERROR: no response", "headers": {}, "set-cookie-list": []}
     for _hop in range(max_redirects + 1):
+        # The host whose response `result` holds. cur_host advances to the next
+        # hop (line below) BEFORE the loop may end by exhausting max_redirects on
+        # a still-3xx response, so final_host must name what we actually probed,
+        # not an un-probed hop we were only pointed at.
+        probed_host = cur_host
         result = _probe(True, cur_host, cur_port, cur_path)
         if result["status"].startswith("ERROR"):
             if _INTERNAL_REDIRECT in result["status"]:
@@ -1000,7 +1006,7 @@ def http_get(host: str, port: int, path: str, timeout: float,
         break
 
     result["redirects"] = redirects
-    result["final_host"] = cur_host
+    result["final_host"] = probed_host
     return result
 
 
