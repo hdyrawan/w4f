@@ -568,6 +568,15 @@ def _name_matches(host: str, pattern: str) -> bool:
     ``*.example.com`` matches ``api.example.com`` but NOT ``example.com`` (no
     bare match) nor ``a.b.example.com`` (one label only). The wildcard is only
     honoured in the left-most label.
+
+    Deliberately NOT public-suffix-constrained: ``*.com`` matches ``foo.com``
+    here, whereas RFC 6125 §6.4.3 / CA-B practice forbid a wildcard spanning a
+    registrable-domain boundary. w4f is offline and carries no Public Suffix
+    List by design (the no-third-party-data rule), so there is no boundary to
+    check. This is the SAFE direction: it only ever returns True (suppressing a
+    cert_mismatch), never a false non-match, so it cannot manufacture a false
+    ORIGIN_EXPOSED — and no public CA issues a ``*.<tld>`` cert anyway. Do not
+    "fix" it by adding a PSL; that would break the offline contract.
     """
     if pattern == host:
         return True
