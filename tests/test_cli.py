@@ -541,3 +541,19 @@ class TestPipelineInput:
         from w4f.cli import _host_from_token
         # not silently dropped here — the caller's validator rejects it loudly
         assert _host_from_token("file:///etc/passwd") == "file:///etc/passwd"
+
+    def test_url_with_bad_port_does_not_crash(self):
+        # urlsplit(...).port RAISES on an out-of-range/non-numeric port; a bad-port
+        # URL in a --target-file or on stdin must not abort the whole run at parse
+        # time. It passes through so target validation rejects it loudly.
+        from w4f.cli import _host_from_token, _read_host_lines
+        for bad in ("https://h.example.com:99999/x",
+                    "http://h.example.com:abc",
+                    "https://h.example.com:-1/y"):
+            assert _host_from_token(bad) == bad          # no crash, passed through
+        # a bad-port line does not take the whole list down with it
+        out = _read_host_lines(["ok.example.com",
+                                "https://h.example.com:99999/x",
+                                "https://good.example.com:8443/"])
+        assert "ok.example.com" in out
+        assert "good.example.com:8443" in out

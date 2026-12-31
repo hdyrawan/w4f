@@ -208,9 +208,18 @@ def _host_from_token(tok: str) -> str | None:
         # only http(s) URLs yield a host; anything else (file://, gopher://…)
         # is passed through unchanged so target validation rejects it loudly
         if u.scheme in ("http", "https") and u.hostname:
-            if u.port and not (u.scheme == "https" and u.port == 443):
+            # urlsplit(...).port RAISES ValueError on an out-of-range/non-numeric
+            # port — a bad-port URL in a --target-file or on stdin would crash the
+            # whole run at parse time (worse than a per-host error). Read it once,
+            # guarded; on a malformed port pass the token through so target
+            # validation rejects it loudly, like a non-http scheme.
+            try:
+                _port = u.port
+            except ValueError:
+                return tok
+            if _port and not (u.scheme == "https" and _port == 443):
                 host = f"[{u.hostname}]" if ":" in u.hostname else u.hostname
-                return f"{host}:{u.port}"
+                return f"{host}:{_port}"
             return u.hostname
         return tok
     return tok
