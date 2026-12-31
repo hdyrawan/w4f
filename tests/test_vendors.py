@@ -218,7 +218,7 @@ class TestNewSignatures:
         # netblock is weight-30 hard evidence, so an over-broad range would be
         # a false positive on the strongest signal
         assert "sucuri" not in self._names(ips=["192.88.136.1"])  # past the /23
-        assert "sucuri" not in self._names(ips=["8.8.8.8"])       # unrelated
+        assert "sucuri" not in self._names(ips=["45.33.0.1"])     # unrelated public IP
 
     def test_sucuri_netblock_is_hard_evidence(self):
         # the netblock lifts sucuri out of the header-only (spoofable) band
@@ -226,7 +226,7 @@ class TestNewSignatures:
         s = next(m for m in ver if m["vendor"] == "sucuri")
         assert "netblock" in s["categories"]
         assert s["confidence"] >= 30  # MEDIUM+, not LOW
-        assert "aws-global-accelerator" not in self._names(ips=["8.8.8.8"])
+        assert "aws-global-accelerator" not in self._names(ips=["45.33.0.1"])
 
     def test_azure_frontdoor_config_nocache(self):
         # corporate Atlassian intranet hosts: x-cache CONFIG_NOCACHE with

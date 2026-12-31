@@ -1064,6 +1064,9 @@ def fingerprint(result: dict) -> list[dict]:
     return matches
 
 
+_REQ_NET_CACHE: dict[int, list] = {}  # id(requires netblock spec) -> compiled nets
+
+
 def _required_signals_ok(rules: dict, headers: dict, set_cookies: list,
                          cert_text: str, cnames: str, ptrs: str, ips: list) -> bool:
     """AND/OR-gate for multi-signal rules via the optional ``requires`` field.
@@ -1108,7 +1111,13 @@ def _required_signals_ok(rules: dict, headers: dict, set_cookies: list,
         if kind == "ptr":
             return bool(re.search(spec["re"], ptrs))
         if kind == "netblock":
-            nets = [ipaddress.ip_network(n) for n in spec["nets"]]
+            # compile once per spec object (a signature's nets list is stable for
+            # the process) — a large list (google-gfe has ~400) is otherwise
+            # recompiled on every gated host that reaches this branch.
+            nets = _REQ_NET_CACHE.get(id(spec))
+            if nets is None:
+                nets = [ipaddress.ip_network(n) for n in spec["nets"]]
+                _REQ_NET_CACHE[id(spec)] = nets
             for ip in ips:
                 try:
                     addr = ipaddress.ip_address(ip)
