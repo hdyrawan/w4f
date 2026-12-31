@@ -12,7 +12,7 @@ By default it is passive: DNS lookups, a TLS handshake, and an ordinary GET —
 the same traffic a browser sends, so it is safe to run against production and
 other systems you are authorised to look at but not to probe. It compares what
 comes back (IP ranges, certificate, CNAME, PTR, DNS HTTPS/SVCB records, headers,
-cookies) with signatures for 150 products. When the evidence is thin or contradictory it
+cookies) with signatures for 151 products. When the evidence is thin or contradictory it
 reports `UNKNOWN` or `AMBIGUOUS` instead of picking a name.
 
 **Why another one?** Most edge/WAF detectors stop at a name. w4f adds what
@@ -296,7 +296,7 @@ and gRPC support. All three are off by default.
 - An unrecognised edge is not proof that a host is unprotected. A passive scan
   can't rule out a WAF.
 - Coverage is uneven. Large CDNs are matched on several kinds of evidence, while
-  many smaller ones have only one. IP ranges are included for 25 products.
+  many smaller ones have only one. IP ranges are included for 26 products.
 - Vendors change their headers and ranges. If a result looks wrong, compare it
   with the `-v` output and please open an issue.
 - Certificates are read but not trusted, so expired and self-signed ones still

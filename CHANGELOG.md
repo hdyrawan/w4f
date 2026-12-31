@@ -5,6 +5,17 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [Unreleased]
+
+### Added
+- **Oracle Cloud Infrastructure (`oracle-cloud`) origin coverage.** A host hosted
+  directly on OCI used to report no origin, while an AWS/GCP host did. Added OCI's
+  authoritative published netblock (`public_ip_ranges.json`, 868 collapsed CIDRs,
+  0 cross-vendor overlap, kept fresh by `scripts/check_ranges.py`). OCI assigns no
+  automatic PTR and no distinctive header, so the netblock is the sole signal;
+  classified `deployment: origin` (a layer, never an edge rival), so it marks a
+  directly-reachable OCI origin without masking a real edge.
+
 ## [0.33.2] — 2026-12-31
 
 ### Fixed

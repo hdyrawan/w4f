@@ -95,6 +95,10 @@ SOURCES = {
               lambda t: [p["prefix"] for p in json.loads(t)["prefixes"]]),
     "arvancloud": (["https://www.arvancloud.ir/en/ips.txt"], str.split),
     "github-pages": (["https://api.github.com/meta"], _keys("pages")),
+    # Oracle's authoritative public_ip_ranges.json: CIDRs grouped by region.
+    "oracle-cloud": (["https://docs.oracle.com/en-us/iaas/tools/public_ip_ranges.json"],
+                     lambda t: [c["cidr"] for reg in json.loads(t)["regions"]
+                                for c in reg["cidrs"]]),
     # special-cased in published(): goog.json MINUS cloud.json (see _google_edge)
     "google-gfe": (_GOOG_URLS, None),
 }

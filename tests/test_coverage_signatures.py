@@ -134,10 +134,14 @@ POSITIVE = [
     ("jd-cloud", H("x-jdcloud-requestid", "ab1176ed-ddbe-4194")),
     ("jd-cloud", H("server", "Jdcloud-FE")),
     ("jd-cloud", C("www.example.com.jcloudlb.com")),
+    ("oracle-cloud", IP("40.233.0.1")),
+    ("oracle-cloud", IP("134.70.200.5")),
 ]
 
 NEGATIVE = [
     ("jd-cloud", H("x-notjdcloud-id", "1")),
+    ("oracle-cloud", IP("45.33.0.1")),
+    ("oracle-cloud", IP("8.8.8.8")),
     ("cdn77", H("server", "my-cdn77-proxy")),
     ("cdn77", IP("79.127.236.10")),
     ("cachefly", H("server", "CFS-Gateway")),
