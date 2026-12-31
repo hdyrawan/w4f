@@ -1,0 +1,139 @@
+name: "w4f passive edge scan"
+description: "Passive TLS/CDN/WAF/edge fingerprint with origin-exposure and certificate checks. Emits SARIF for GitHub code scanning and gates CI with --fail-on."
+author: "hdyrawan"
+branding:
+  icon: "shield"
+  color: "orange"
+
+inputs:
+  target:
+    description: "Hosts to scan, one per line (host[:port]). Combine freely with target-json / target-file."
+    required: false
+    default: ""
+  target-json:
+    description: "Path to a subdomain-enumeration JSON export (array of {subdomain,ip,cloudflare}, array of strings, or {subdomains:[...]}); each entry is scanned."
+    required: false
+    default: ""
+  target-file:
+    description: "Path to a newline-delimited host[:port] list to scan."
+    required: false
+    default: ""
+  fail-on:
+    description: "Comma-separated gate conditions, exit 4 when any host matches: origin-exposed, cert-expired, cert-expiring, cert-weak, block, mtls, interception, unknown-edge, ambiguous, or 'any'. Empty disables gating."
+    required: false
+    default: ""
+  sarif-file:
+    description: "Where to write the SARIF 2.1.0 report (upload with github/codeql-action/upload-sarif)."
+    required: false
+    default: "w4f.sarif"
+  json-file:
+    description: "Optional path to also write the full --json result tree (keep it out of a public repo — it can contain internal hostnames and certificate details)."
+    required: false
+    default: ""
+  args:
+    description: "Extra raw w4f arguments appended verbatim, word-split on spaces (e.g. '--timeout 12 --workers 40 --origins'). Do not pass --verify here in untrusted CI: it sends an attack-shaped probe."
+    required: false
+    default: ""
+  version:
+    description: "w4f version specifier to install, e.g. '==0.30.4'. Empty installs the latest release."
+    required: false
+    default: ""
+  extras:
+    description: "pip extras to install: 'full' for cryptography + dnspython (certificate and CNAME/PTR signals), '' for a stdlib-only install."
+    required: false
+    default: "full"
+  soft-fail:
+    description: "If 'true', a completed scan always exits 0 (still writes SARIF and sets the exit-code output) so findings don't fail the job — pair it with an always() SARIF upload and re-assert the gate downstream. A setup error (no target, install failure) still exits non-zero."
+    required: false
+    default: "false"
+
+outputs:
+  sarif-file:
+    description: "Path to the written SARIF report."
+    value: ${{ steps.scan.outputs.sarif-file }}
+  exit-code:
+    description: "w4f's exit code: 0 all clean, 1 a host errored, 2 a usage error, 3 a --baseline regression, 4 a --fail-on condition matched."
+    value: ${{ steps.scan.outputs.exit-code }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Install w4f
+      shell: bash
+      env:
+        W4F_VERSION: ${{ inputs.version }}
+        W4F_EXTRAS: ${{ inputs.extras }}
+      run: |
+        set -euo pipefail
+        # Build the pip spec from env (never interpolate ${{ }} into the shell).
+        if [ -n "$W4F_EXTRAS" ]; then
+          spec="w4f[${W4F_EXTRAS}]${W4F_VERSION}"
+        else
+          spec="w4f${W4F_VERSION}"
+        fi
+        echo "Installing: $spec"
+        # pipx is preinstalled on GitHub-hosted runners and sidesteps PEP 668.
+        if command -v pipx >/dev/null 2>&1; then
+          pipx install --force "$spec"
+        else
+          python3 -m pip install --user "$spec" \
+            || python3 -m pip install --user --break-system-packages "$spec"
+        fi
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        export PATH="$HOME/.local/bin:$PATH"
+        command -v w4f >/dev/null 2>&1 || { echo "::error::w4f not on PATH after install"; exit 2; }
+        w4f --version
+
+    - name: Scan
+      id: scan
+      shell: bash
+      env:
+        # Bind every input to an env var; the script reads "$VAR", so a value
+        # containing backticks or $(...) is data, not shell — injection-safe.
+        W4F_TARGET: ${{ inputs.target }}
+        W4F_TARGET_JSON: ${{ inputs.target-json }}
+        W4F_TARGET_FILE: ${{ inputs.target-file }}
+        W4F_FAIL_ON: ${{ inputs.fail-on }}
+        W4F_SARIF: ${{ inputs.sarif-file }}
+        W4F_JSON: ${{ inputs.json-file }}
+        W4F_ARGS: ${{ inputs.args }}
+        W4F_SOFT_FAIL: ${{ inputs.soft-fail }}
+      run: |
+        set -uo pipefail
+        export PATH="$HOME/.local/bin:$PATH"
+        args=()
+        have_target=0
+        # One --target per non-blank line.
+        while IFS= read -r line; do
+          trimmed="$(printf '%s' "$line" | awk '{$1=$1};1')"
+          [ -n "$trimmed" ] && { args+=(--target "$trimmed"); have_target=1; }
+        done <<< "$W4F_TARGET"
+        [ -n "$W4F_TARGET_JSON" ] && { args+=(--target-json "$W4F_TARGET_JSON"); have_target=1; }
+        [ -n "$W4F_TARGET_FILE" ] && { args+=(--target-file "$W4F_TARGET_FILE"); have_target=1; }
+        if [ "$have_target" -eq 0 ]; then
+          echo "::error::no target given — set 'target', 'target-json' or 'target-file'"
+          exit 2
+        fi
+        [ -n "$W4F_FAIL_ON" ]     && args+=(--fail-on "$W4F_FAIL_ON")
+        [ -n "$W4F_JSON" ]        && args+=(--json "$W4F_JSON")
+        args+=(--sarif "$W4F_SARIF")
+        # Extra raw args: word-split on spaces (quoting is not preserved — that is
+        # the documented contract for `args`).
+        if [ -n "$W4F_ARGS" ]; then
+          read -ra extra <<< "$W4F_ARGS"
+          args+=("${extra[@]}")
+        fi
+        printf 'Running: w4f'; printf ' %q' "${args[@]}"; printf '\n'
+        set +e
+        w4f "${args[@]}"
+        code=$?
+        set -e
+        {
+          echo "sarif-file=$W4F_SARIF"
+          echo "exit-code=$code"
+        } >> "$GITHUB_OUTPUT"
+        echo "**w4f** exited with code \`$code\` (0 clean · 1 host errored · 3 baseline regression · 4 fail-on hit)." >> "$GITHUB_STEP_SUMMARY"
+        if [ "$W4F_SOFT_FAIL" = "true" ]; then
+          exit 0
+        fi
+        exit $code

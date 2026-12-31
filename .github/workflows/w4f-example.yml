@@ -1,0 +1,54 @@
+# Example: run the w4f passive edge scan in CI and send results to GitHub code
+# scanning. Copy this into your own repo (change the targets) to watch a fleet.
+#
+# This copy is manual-only (workflow_dispatch) so it never runs on its own; it
+# also serves as an end-to-end self-test of ./action.yml against a safe host.
+name: w4f edge scan (example)
+
+on:
+  workflow_dispatch:
+  # To watch continuously, uncomment — e.g. every day at 06:00 UTC:
+  # schedule:
+  #   - cron: "0 6 * * *"
+
+permissions:
+  contents: read
+  security-events: write   # required to upload SARIF to code scanning
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4   # only needed here to use the local ./action
+
+      - name: Passive edge scan
+        id: w4f
+        uses: ./                     # in your repo: hdyrawan/w4f@v0.30.5 (or @main)
+        with:
+          target: |
+            example.com
+            www.example.com
+          # Gate the job on real exposure findings (exit 4 -> job fails):
+          fail-on: origin-exposed,cert-expired,interception
+          sarif-file: w4f.sarif
+          # Keep writing the SARIF even when the gate trips, so it still uploads:
+          soft-fail: "true"
+
+      - name: Upload SARIF to code scanning
+        if: always()
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: ${{ steps.w4f.outputs.sarif-file }}
+          category: w4f
+
+      # Re-assert the gate after the SARIF upload. Only a --fail-on hit (exit 4)
+      # fails the job here, so a transient host error (exit 1) doesn't flake CI;
+      # broaden this condition if you want errors or baseline regressions to fail
+      # the job too.
+      - name: Fail the job on a gated finding
+        if: steps.w4f.outputs.exit-code == '4'
+        shell: bash
+        run: |
+          echo "w4f gated on a --fail-on condition (exit ${{ steps.w4f.outputs.exit-code }})"
+          exit 1

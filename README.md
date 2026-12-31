@@ -238,6 +238,40 @@ don't have to take the accuracy on trust — [docs/accuracy.md][accuracy] shows
 how to cross-check w4f's answers against independent network ownership on your
 own scan.
 
+## Continuous integration
+
+w4f is built to run unattended. The GitHub Action wraps a scan, writes SARIF for
+code scanning, and gates the job on findings:
+
+```yaml
+- uses: hdyrawan/w4f@v0.30.5          # or @main
+  id: w4f
+  with:
+    target: |
+      example.com
+      www.example.com
+    fail-on: origin-exposed,cert-expired,interception
+    soft-fail: "true"                 # keep the SARIF even when the gate trips
+- uses: github/codeql-action/upload-sarif@v3
+  if: always()
+  with:
+    sarif_file: ${{ steps.w4f.outputs.sarif-file }}
+```
+
+A full runnable example — with the SARIF upload and a scheduled sweep — is in
+[`.github/workflows/w4f-example.yml`](.github/workflows/w4f-example.yml). The
+action takes `target` / `target-json` / `target-file`, passes extra flags
+through `args`, and exposes `sarif-file` and `exit-code` as outputs.
+
+Outside Actions it is the same one pass. `--fail-on` turns any of these findings
+into a distinct exit code so a pipeline can gate without parsing the JSON:
+`origin-exposed`, `cert-expired`, `cert-expiring`, `cert-weak`, `block`, `mtls`,
+`interception`, `unknown-edge`, `ambiguous` (or `any`). The exit contract is
+**0** all clean · **1** a host errored · **2** a usage error · **3** a
+`--baseline` regression · **4** a `--fail-on` condition matched. Pair `--baseline
+old.json` with a scheduled run to alert the moment a host that used to be
+protected goes exposed.
+
 ## Active checks
 
 Some WAFs, including FortiWeb, F5 ASM and AWS WAF, can look like an ordinary

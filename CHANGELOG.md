@@ -5,6 +5,31 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.30.5] — 2026-12-31
+
+### Added
+- **GitHub Action (`action.yml`) — a one-line CI entry point.** Wraps a scan,
+  writes SARIF for GitHub code scanning, and gates the job with `--fail-on`.
+  Takes `target` (one host per line) / `target-json` / `target-file`, passes
+  extra flags through `args`, and exposes `sarif-file` and `exit-code` outputs;
+  a `soft-fail` input keeps the SARIF uploadable even when the gate trips.
+  Inputs are bound through `env:` and read as `"$VAR"`, so a hostile `target`
+  value (backticks, `$(...)`) is passed to w4f as data, never run as a shell
+  command — a committed test locks in that injection-safety property. A full
+  runnable example (scan → SARIF upload → scheduled sweep) ships in
+  `.github/workflows/w4f-example.yml`, and the README gains a "Continuous
+  integration" section. Use it as `hdyrawan/w4f@v0.30.5`.
+
+### Fixed
+- `--baseline` now matches hosts **case-insensitively**. A hostname is
+  case-insensitive in DNS and w4f does not lowercase a bare `--target` host, so
+  a target list re-cased between the baseline and the current run
+  (`D.Example:443` vs `d.example:443` — the same host) showed as removed + added
+  and a real `PROTECTED → ORIGIN_EXPOSED` regression on it was **missed** — the
+  dangerous direction for a monitoring gate. Keyed on the lowercased hostport
+  now, while still displaying the real one; genuine added/removed hosts are
+  unaffected.
+
 ## [0.30.4] — 2026-12-31
 
 ### Fixed
