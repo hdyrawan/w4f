@@ -52,16 +52,25 @@ def _pipeline(r: dict):
     r["verdict"] = fingerprint(r)
     r["attribution"] = attribute(r)
     r["exposure"] = assess(r)
-    # also hammer the block-rule cache path
-    mb = match_block_page("", "", "access denied", "HTTP/2 403")
+    # also hammer the block-rule cache path with an input that really matches a
+    # rule, and return the matched vendor (a stable, discriminating value) so the
+    # cross-thread equality below actually proves _BLOCK_RULE_CACHE is built
+    # consistently under concurrency — not the near-always-true bool it was.
+    mb = match_block_page("attention required! | cloudflare", "",
+                          "cloudflare ray id", "HTTP/1.1 403")
+    mb_vendor = mb.get("vendor") if isinstance(mb, dict) else None
     return ([(m["vendor"], m["confidence"]) for m in r["verdict"]],
-            r["attribution"]["state"], r["exposure"]["exposure"], bool(mb) or mb is None)
+            r["attribution"]["state"], r["exposure"]["exposure"], mb_vendor)
 
 
 def test_concurrent_pipeline_matches_single_threaded():
     cases = _cases()
     # single-threaded baseline FIRST (populates caches), captured as truth
     expected = [_pipeline(r) for r in cases]
+    # the block probe must really match, or the cross-thread check degrades to
+    # comparing None==None and proves nothing about the block-rule cache
+    assert all(e[3] == "cloudflare" for e in expected), \
+        "block-page probe stopped matching — the concurrency guard is now vacuous"
 
     # now COLD the lazy caches to force the init races under concurrency
     _scanner._REQ_NET_CACHE.clear()
