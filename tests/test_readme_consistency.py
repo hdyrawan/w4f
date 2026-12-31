@@ -60,3 +60,31 @@ def test_action_baked_pin_matches_current_version():
     assert m.group(1) == __version__, (
         f"action.yml bakes w4f =={m.group(1)} but __version__ is {__version__}"
     )
+
+
+def test_readme_python_api_example_is_valid():
+    # The README's headline Python snippet is the primary adoption surface for
+    # library users; a rename of the public helper or an attribution key would
+    # silently break it (the counts/pins tests above do not cover it). Tie the
+    # documented call and dict keys to the real API so such a drift fails CI.
+    import w4f
+    assert hasattr(w4f, "fingerprint_host"), (
+        "README imports `from w4f import fingerprint_host` but it is no longer exported"
+    )
+    # the snippet reads att["state"], att["vendor"], att["score"], att["basis"]
+    documented = set(re.findall(r'att\["(\w+)"\]', README))
+    assert {"state", "vendor", "score", "basis"} <= documented, (
+        f"README's Python snippet no longer shows the documented attribution keys "
+        f"(found {sorted(documented)})"
+    )
+    # every key the README accesses must exist in a real attribution result
+    from w4f.attribution import attribute
+    from w4f.scanner import fingerprint
+    r = {"host": "x", "hostport": "x:443", "ips": ["104.18.0.10"],  # a cloudflare edge IP
+         "cname": [], "ptr": [],
+         "tls": {"http": {"status": "HTTP/1.1 200 OK", "headers": {}, "set-cookie-list": []}}}
+    r["verdict"] = fingerprint(r)
+    att = attribute(r)
+    for key in documented:
+        assert key in att, f"README reads att[{key!r}] but attribute() does not return it"
+    assert att["state"] == "ATTRIBUTED" and att["vendor"] == "cloudflare"
