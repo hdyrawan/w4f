@@ -784,7 +784,8 @@ def fingerprint(result: dict) -> list[dict]:
     # (`ech-public-name: …`, never a blank `cname:`) and the match surface is
     # explicit rather than silently widening every cname rule's input.
     _https = result.get("https") or {}
-    _ech_pn = (_https.get("ech_public_name") or "").strip().rstrip(".").lower()
+    _pn = _https.get("ech_public_name")
+    _ech_pn = _pn.strip().rstrip(".").lower() if isinstance(_pn, str) else ""
     ptrs = " ".join(result.get("ptr", [])).lower()
     ips = []
     for ip in result.get("ips", []):
@@ -792,17 +793,12 @@ def fingerprint(result: dict) -> list[dict]:
             ips.append((ip, ipaddress.ip_address(ip)))
         except ValueError:
             pass
-    # HTTPS-RR ipv4hint/ipv6hint: authoritative, host-published edge IPs. Used
-    # ONLY as a netblock fallback (below) when the A/AAAA records are not in a
-    # vendor range — catches an edge that serves h3 from the vendor's own IPs
-    # while the A record points elsewhere. Kept OUT of `ips`/`public_ips` so the
-    # ranges_contradict calibration still judges the real serving addresses.
-    hint_ips = []
-    for ip in (_https.get("ipv4hint") or []) + (_https.get("ipv6hint") or []):
-        try:
-            hint_ips.append((ip, ipaddress.ip_address(ip)))
-        except ValueError:
-            pass
+    # NOTE: HTTPS-RR ipv4hint/ipv6hint are deliberately NOT fed into netblock
+    # matching. A hint is host-published text that is (a) not the address the
+    # client actually connected to and (b) as spoofable as the `server` header,
+    # so letting it carry netblock weight would both manufacture cross-vendor
+    # edge candidates and disarm the ranges_contradict calibration (trap #10).
+    # They stay a pure observation (result["https"], shown on the https line).
     # Globally routable addresses only — the range check can judge a vendor's
     # published ranges against these; a private/CGNAT-only host says nothing.
     public_ips = [addr for _, addr in ips if addr.is_global]
@@ -883,21 +879,6 @@ def fingerprint(result: dict) -> list[dict]:
                     items.append({"category": "netblock", "detail": f"{ip} in {net}"})
                     cats.add("netblock")
                     in_vendor_range = True
-                    break
-        # Fallback: a published HTTPS-RR hint in a vendor range, only when the
-        # real A/AAAA records matched none. Authoritative host-published data,
-        # so it carries the netblock category and marks the host in-range.
-        if "netblock" not in cats and hint_ips:
-            for net in vendor_nets(name):
-                for ip, addr in hint_ips:
-                    if addr in net:
-                        evidence.append(f"netblock (https-hint): {ip} in {net}")
-                        items.append({"category": "netblock",
-                                      "detail": f"{ip} in {net} (https-hint)"})
-                        cats.add("netblock")
-                        in_vendor_range = True
-                        break
-                if in_vendor_range:
                     break
         if evidence and _required_signals_ok(rules, headers, set_cookies,
                                              cert_text, cnames, ptrs,

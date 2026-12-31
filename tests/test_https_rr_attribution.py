@@ -23,26 +23,31 @@ def test_ech_public_name_lookalike_rejected():
         assert not v, pn
 
 
-def test_hint_netblock_fallback_when_a_record_elsewhere():
-    # A record is not cloudflare, but the published ipv4hint is -> netblock via hint
-    v = [m for m in fingerprint(_r(ips=["203.0.113.5"],
-                                   https={"ipv4hint": ["104.16.1.1"]}))
-         if m["vendor"] == "cloudflare"]
-    assert v and "netblock" in v[0]["categories"]
-    assert any("https-hint" in e for e in v[0]["evidence"])
-
-
-def test_real_netblock_preferred_no_hint_noise():
-    # when the real A record already matches, the hint adds no extra line
-    v = [m for m in fingerprint(_r(ips=["104.16.1.1"],
-                                   https={"ipv4hint": ["104.16.2.2"]}))
-         if m["vendor"] == "cloudflare"]
-    assert v and not any("https-hint" in e for e in v[0]["evidence"])
-
-
-def test_non_vendor_hint_no_spurious_match():
+def test_hints_do_not_feed_netblock_attribution():
+    # A published hint is NOT the connection path and is as spoofable as a
+    # header: it must never carry netblock weight. A host whose A record is in
+    # no vendor range, with a stray CF ipv4hint, stays unattributed.
     assert fingerprint(_r(ips=["203.0.113.5"],
-                          https={"ipv4hint": ["198.51.100.9"]})) == []
+                          https={"ipv4hint": ["104.16.1.1"]})) == []
+
+
+def test_stray_hint_does_not_disarm_ranges_contradict():
+    # server: cloudflare on a non-CF global IP must stay UNVERIFIED even with a
+    # CF ipv4hint — the hint cannot silence the trap-#10 calibration.
+    v = [m for m in fingerprint(_r(ips=["93.184.216.34"],
+                                   https={"ipv4hint": ["104.16.1.1"]},
+                                   headers={"server": "cloudflare"}))
+         if m["vendor"] == "cloudflare"]
+    assert v and v[0].get("ranges_contradict") is True
+    assert "netblock" not in v[0]["categories"]
+
+
+def test_stray_cross_vendor_hint_does_not_manufacture_candidate():
+    # a real Fastly host (A in Fastly's range) + a stray CF hint stays Fastly
+    # only — the hint must not manufacture a tying cloudflare edge candidate.
+    vendors = {m["vendor"] for m in fingerprint(
+        _r(ips=["151.101.1.1"], https={"ipv4hint": ["104.16.1.1"]}))}
+    assert "cloudflare" not in vendors
 
 
 def test_no_https_key_unchanged():

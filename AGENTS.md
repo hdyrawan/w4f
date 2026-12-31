@@ -319,10 +319,14 @@ new output paths going through these.
     cannot catch this class of error — only a sweep against real traffic can,
     so validate an attribution/calibration change against a live diverse sweep
     (results stay OUT of this repo) before trusting it.
-    (v0.17.0) HTTPS-RR ipv4hint/ipv6hint feed a netblock FALLBACK (fired only
-    when the real A/AAAA records are in no vendor range), but the hint IPs are
-    deliberately kept OUT of `public_ips` — the ranges_contradict calibration
-    must keep judging the REAL serving addresses, not the published hints.
+    (v0.17.0) HTTPS-RR ipv4hint/ipv6hint are deliberately NOT fed into
+    netblock matching at all. A hint is host-published text that is neither the
+    address the client connected to nor any less spoofable than the `server`
+    header, so letting it carry netblock weight would manufacture cross-vendor
+    edge candidates AND let a hint satisfy `in_vendor_range`, silencing this
+    very calibration. Hints stay a pure observation; only the ECH public_name
+    (a vetted edge identity, via the dedicated `ech` field) earns attribution
+    weight from the HTTPS RR.
 11. **A bot-management vendor is an ADD-ON, not a rival to the CDN edge.**
     `role_of()` maps every `deployment: cloud` vendor to the `edge` role, so a
     bot-manager (datadome, perimeterx, kasada, …) competes for "the edge" with

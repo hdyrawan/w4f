@@ -19,25 +19,24 @@ publish — see AGENTS.md).
 ## [0.17.0] — 2026-12-31
 
 ### Changed
-- **HTTPS-RR evidence now feeds attribution** (v0.16.0 added it as an
-  observation; this completes the arc). Two authoritative, host-published
-  signals from the HTTPS (type 65) record:
-  - the ECH **public_name** is matched as a cname-class signal by a new,
-    dedicated `ech` signature field (boundary-anchored). Because a public_name
-    is a string the host sets unilaterally in its own ECH config — unlike a
-    CNAME, which the vendor must honour to serve traffic — it is confined to
-    explicitly-vetted ECH-provider identities (`cloudflare-ech.com` →
-    cloudflare) and is NOT matched against arbitrary vendors' cname rules, so a
-    host cannot claim an unrelated edge by naming it. Lookalike-safe
-    (`cloudflare-ech.com.evil.com` does not match); evidence is reported
-    honestly as `ech-public-name: …`;
-  - **ipv4hint/ipv6hint** are matched against vendor netblocks as a FALLBACK
-    only — fired when the A/AAAA records are in no vendor range, catching an
-    edge that serves h3 from the vendor's own IPs while the A record points
-    elsewhere. Hint IPs are kept out of the `public_ips` set, so the
-    ranges_contradict calibration still judges the real serving addresses.
-  Validated regression-free on a 50-host live differential (0 state/vendor
-  changes; one host gained a redundant cname category). Benchmark unchanged.
+- **ECH public_name now feeds attribution** (v0.16.0 added the HTTPS-RR probe
+  as an observation; this makes its one safe signal count). The ECH
+  **public_name** from the HTTPS (type 65) record is matched as a cname-class
+  signal by a new, dedicated `ech` signature field (boundary-anchored). Because
+  a public_name is a string the host sets unilaterally in its own ECH config —
+  unlike a CNAME, which the vendor must honour to serve traffic — it is confined
+  to explicitly-vetted ECH-provider identities (`cloudflare-ech.com` →
+  cloudflare) and is NOT matched against arbitrary vendors' cname rules, so a
+  host cannot claim an unrelated edge by naming it. Lookalike-safe
+  (`cloudflare-ech.com.evil.com` does not match); evidence is reported honestly
+  as `ech-public-name: …`. Validated regression-free on an 8,132-host
+  differential (0 state/vendor changes); benchmark unchanged.
+
+  The HTTPS-RR `ipv4hint`/`ipv6hint` are deliberately kept as a pure
+  observation and NOT fed into netblock matching: a hint is not the address the
+  client connected to and is as spoofable as a header, so giving it netblock
+  weight would manufacture cross-vendor candidates and disarm the
+  ranges_contradict calibration (trap #10).
 
 ## [0.16.0] — 2026-12-31
 
