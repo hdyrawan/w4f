@@ -261,6 +261,11 @@ def fmt_block(r: dict) -> str:
     )
     if r.get("http2_negotiated"):
         lines.append(_row("  http2", _wrap("negotiated h2; GET used HTTP/1.1 (header view is the 1.1 view)", _YELLOW)))
+    _h2 = tls.get("http2")
+    if isinstance(_h2, dict) and _h2.get("fingerprint"):
+        # the fingerprint is synthesised from parsed integers + fixed frame-type
+        # names, so it carries no raw remote text and needs no sanitising.
+        lines.append(_row("  h2 fp", _wrap(str(_h2["fingerprint"]), _DIM) + _wrap("  (passive h2 SETTINGS)", _DIM)))
     if tls.get("mtls"):
         lines.append(_row("mtls", _wrap("server wants a CLIENT certificate", _RED)))
     if cert.get("subject"):

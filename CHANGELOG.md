@@ -18,6 +18,11 @@ publish — see AGENTS.md).
   request), still not used for attribution. Parser-only change (the capture is
   unchanged); re-fuzzed over 200k+ inputs with the frame walk bounded to 32 frames.
 
+### Added
+- **`--verbose` now shows the passive HTTP/2 fingerprint** (an `h2 fp` line under
+  the host's TLS details), so the signal is discoverable interactively, not only in
+  `--json`.
+
 ## [0.32.0] — 2026-12-31
 
 ### Added

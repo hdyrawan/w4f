@@ -60,6 +60,28 @@ class TestFmtBlock:
         assert "x.com:443" in block
         assert "DNS did not resolve" in block
 
+    def test_h2_fingerprint_shown_when_present(self):
+        r = _result_with_verdict()
+        r["tls"]["http2"] = {"settings": {"MAX_CONCURRENT_STREAMS": 100},
+                             "frame_order": ["SETTINGS", "WINDOW_UPDATE"],
+                             "window_update": 983041,
+                             "fingerprint": "3:100|983041|4-8"}
+        block = fmt_block(r)
+        assert "h2 fp" in block
+        assert "3:100|983041|4-8" in block
+
+    def test_no_h2_line_when_absent(self):
+        # a host that did not yield an h2 observation gets no h2-fp row
+        block = fmt_block(_result_with_verdict())
+        assert "h2 fp" not in block
+
+    def test_h2_fingerprint_non_dict_is_ignored(self):
+        # a malformed/absent http2 value must never crash the block
+        r = _result_with_verdict()
+        r["tls"]["http2"] = "garbage"
+        block = fmt_block(r)
+        assert "h2 fp" not in block
+
     def test_block_probe_line(self):
         r = _result_with_verdict()
         r["block"] = {"vendor": "fortiweb", "title": "the url you requested has been blocked",
