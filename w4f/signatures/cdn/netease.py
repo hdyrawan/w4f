@@ -7,4 +7,4 @@ Observed on NetEase's own properties.
 """
 
 VENDOR = {'name': 'netease', 'deployment': 'cloud',
- 'cname': r'(?:^|[\s.])[a-z0-9.-]*163jiasu\.com(?:\s|$)'}
+ 'cname': r'(?:^|[\s.])(?:[a-z0-9-]+\.)*163jiasu\.com(?:\s|$)'}

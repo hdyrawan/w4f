@@ -7,7 +7,7 @@ VENDOR = {'name': 'azure-frontdoor', 'deployment': 'cloud',
              'x-msedge-ref': None,
              'server': 'azure-frontdoor|frontdoor',
              'x-cache': 'CONFIG_NOCACHE|CONFIG_CACHE'},
- 'cname': 'azurefd\\.net|\\.(?:[a-z]+-)*[a-z]+-msedge\\.net(?:\\s|$)',
+ 'cname': r'(?:^|[\s.])azurefd\.net(?:\s|$)|\.(?:[a-z]+-)*[a-z]+-msedge\.net(?:\s|$)',
  'ptr': r'(?:^|[\s.])azurefd\.net(?:\s|$)',
  'nets': [
   '13.105.221.0/24', '13.107.3.0/24', '13.107.4.0/22', '13.107.9.0/24',

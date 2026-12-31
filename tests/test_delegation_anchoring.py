@@ -32,6 +32,16 @@ CNAME_CASES = [
     ("aws-elb", "x.us-east-1.elb.amazonaws.com", ["elb.amazonaws.com.evil.net"]),
     ("sakura", "x.sakura.ne.jp", ["sakura.ne.jp.evil.com"]),
     ("gcore", "x.gcdn.co", ["fakegcdn.co", "gcdn.co.evil.com"]),
+    # prefix-glue leaks found in review: [a-z0-9.-]* let a glued label through; the
+    # fix requires a dot-terminated label boundary (?:[a-z0-9-]+\.)*
+    ("chinacache", "a.b.lxdns.com", ["notlxdns.com", "evillxdns.com"]),
+    ("netease", "x.163jiasu.com", ["x163jiasu.com", "fake163jiasu.com"]),
+    ("volcengine", "x.vedcdnlb.com", ["notvedcdnlb.com"]),
+    ("jiasule", "x.jiasule.org", ["xjiasule.org", "notjiasule.org"]),
+    ("knownsec", "x.365cyd.cn", ["x365cyd.cn", "not365cyd.cn"]),
+    ("fastly", "x.fastly.net", ["notfastly.net", "myfastlylb.net"]),
+    ("fastly", "z.fastly-edge.com", []),
+    ("azure-frontdoor", "host.azurefd.net", ["notazurefd.net", "fooazurefd.net"]),
 ]
 
 # (vendor, a real PTR that MUST match, [attack strings that must NOT match])

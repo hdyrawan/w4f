@@ -8,4 +8,4 @@ Observed on customer deployments.
 
 VENDOR = {'name': 'volcengine', 'deployment': 'cloud',
  'headers': {'server': r'volc-dcdn(?:/|$)'},
- 'cname': r'(?:^|[\s.])[a-z0-9.-]*vedcdnlb\.com(?:\s|$)'}
+ 'cname': r'(?:^|[\s.])(?:[a-z0-9-]+\.)*vedcdnlb\.com(?:\s|$)'}
