@@ -223,9 +223,21 @@ def _origin_ips(outside: list, ptrs, ptr_by_ip) -> list:
     when per-IP reverse DNS was collected for no address) this falls back to the name-level rule: every out-of-range
     address when the NAME carries any origin PTR — the conservative, unchanged
     prior behaviour (a lead the human disambiguates, never a false accusation)."""
-    if ptr_by_ip:
-        return [ip for ip in outside if _ptr_is_origin(ptr_by_ip.get(ip))]
-    return list(outside) if _ptr_is_origin(ptrs) else []
+    if not ptr_by_ip and _ptr_is_origin(ptrs):
+        return list(outside)
+    return [ip for ip in outside
+            if _ptr_is_origin((ptr_by_ip or {}).get(ip)) or _in_origin_range(ip)]
+
+
+def _in_origin_range(ip: str) -> bool:
+    """Is this address in a range an ORIGIN provider publishes as its own?
+    Stronger than a PTR, and the only signal for a cloud that sets none (OCI)."""
+    from w4f.vendors import VENDORS, vendor_nets
+    addr = ipaddress.ip_address(ip)
+    return any(addr.version == net.version and addr in net
+               for name, rules in VENDORS.items()
+               if rules.get("deployment") == "origin" and rules.get("nets")
+               for net in vendor_nets(name))
 
 
 def _looks_like_origin(result: dict) -> bool:
@@ -403,6 +415,25 @@ def assess(result: dict) -> dict:
             out["reason"] = (f"{block_vendor} returned its own block page — a WAF is "
                              f"filtering this host (passively silent otherwise)")
             out["confirmed_by"] = f"block-page ({block_src})"
+            return out
+        # UNKNOWN can also mean "edge evidence was seen but does not settle on a
+        # vendor". That is not "no edge", so it must never read as DIRECT.
+        claimed = att.get("header_mismatch")
+        if claimed:
+            if _looks_like_origin(result):
+                out["exposure"] = ORIGIN_EXPOSED
+                out["reason"] = (f"{claimed} is claimed only by a spoofable header, but the "
+                                 f"address is a raw origin — the edge may be bypassable")
+            else:
+                out["exposure"] = EDGE_UNVERIFIED
+                out["reason"] = (f"a header claims {claimed}, but the IP is outside its "
+                                 f"published ranges — cannot be confirmed")
+            return out
+        weak = [c.get("vendor") for c in (att.get("candidates") or []) if c.get("vendor")]
+        if state == ATT.STATE_UNKNOWN and weak:
+            out["exposure"] = EDGE_UNVERIFIED
+            out["reason"] = ("only weak evidence for an edge (" + ", ".join(weak)
+                             + "), too close to separate")
             return out
         out["exposure"] = DIRECT
         out["reason"] = "no CDN/WAF edge recognised; traffic reaches the host directly"
@@ -656,7 +687,9 @@ def _ip_in_any_edge_range(addr) -> bool:
     """
     from w4f.vendors import VENDORS, vendor_nets
     for name, rules in VENDORS.items():
-        if not rules.get("nets"):
+        # an origin's published range (a cloud provider's) is where bypasses
+        # LIVE, so being inside one is never a sign of an edge
+        if not rules.get("nets") or rules.get("deployment") == "origin":
             continue
         for net in vendor_nets(name):
             if addr.version == net.version and addr in net:

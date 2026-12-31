@@ -78,6 +78,7 @@ These keys appear only when they apply, so read them with `.get()` in Python:
 | `error_class` | the host had an error |
 | `block` | a block page was recognised. `source` is `passive`, or `verify` if `--verify` provoked it |
 | `interception` | a TLS inspection device on the scanner's network answered |
+| `pin_caveat` | the certificate was not issued by a public CA, so the SPKI pin may be a gateway's rather than the host's |
 | `evidence_split` | a redirect led to another host, so the DNS and HTTP evidence describe different hosts |
 | `tls.http2` | the host negotiated HTTP/2 **and** flushed its SETTINGS preface unprompted, so it was read. Carries `settings` (the named parameters), `frame_order` (the preface's frame-type sequence), `window_update` (the connection-level increment, when sent), and a compact `fingerprint` string `<settings>\|<window_update>\|<frames>` in the server's own order. A strictly passive observation — read-only, no bytes are sent on the h2 connection — so it is present only for servers that send their preface proactively (Cloudflare/nginx-class); a stack that waits for the client's h2 preface first (some Fastly/GitHub-class edges) yields no `http2` and that is expected, not an error. Not (yet) used for attribution |
 
@@ -208,7 +209,7 @@ anything extra.
 |---|---|
 | `PROTECTED` | a resolved IP is inside the detected edge's published range, **or** the edge returned its own block page (passive, or provoked by `--verify`) — a `confirmed_by` field records which |
 | `ORIGIN_EXPOSED` | the edge is claimed only by a spoofable header/cookie **and** the address is a raw origin — the CDN/WAF may be bypassable |
-| `EDGE_UNVERIFIED` | an edge was named but the IP can't be confirmed as the edge's (often the vendor publishes no ranges) — an honest unknown, not an accusation |
+| `EDGE_UNVERIFIED` | there is evidence of an edge, but the IP can't be confirmed as the edge's (the vendor publishes no ranges, the header contradicts them, or the evidence is too weak to pick a vendor) — an honest unknown, not an accusation |
 | `DIRECT` | no edge was recognised; the host is reached directly |
 | `UNKNOWN` | not enough to say (no address, an error, or interception) |
 

@@ -39,6 +39,10 @@
             "evidence": { "type": "string" }
           }
         },
+        "pin_caveat": {
+          "description": "Present only when the chain verified locally but the certificate was not issued by a public CA: the SPKI pin may belong to a TLS-inspecting gateway rather than the host. A caveat, not an interception verdict; does not drive --fail-on interception.",
+          "type": "string"
+        },
         "verdict": { "type": "array", "items": { "type": "object" } },
         "attribution": { "$ref": "#/$defs/attribution" },
         "exposure": { "$ref": "#/$defs/exposure" }

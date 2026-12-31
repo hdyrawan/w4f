@@ -92,6 +92,23 @@ exposure / 0% FP). Bundled as one release.
 - `AGENTS.md` trap #14 documents the delegation-regex ReDoS pattern and the rule
   against reintroducing it.
 
+### Fixed (follow-up to the 0.36.0 bug batch)
+- **The unverified-pin warning no longer trusts the issuer's name.** It passed any
+  issuer containing a public CA's name, so a "Cloudflare" inspection gateway was
+  missed, and it warned about real public CAs absent from the list. It now reads the
+  certificate: public leaves embed CT timestamps or a CA/Browser Forum policy. Names
+  remain only as a fallback for older results. A re-signed certificate also no longer
+  counts as evidence for an edge vendor. The caveat now reaches HTML and SARIF too.
+- **Unconfirmed edge evidence is no longer reported as `DIRECT`.** A CDN header the
+  vendor's ranges contradict, or a tie between weak candidates, said "no CDN/WAF edge
+  recognised". It is now `EDGE_UNVERIFIED`, or `ORIGIN_EXPOSED` when the address is a
+  raw origin.
+- **Oracle Cloud origins are detected as bypasses.** Their published ranges were
+  counted as *edge* ranges, which hid them.
+- **Redirect guard closed against DNS tricks.** The address is now checked as it is
+  dialled (rebinding), the target can no longer disarm the guard with an extra
+  internal A record, and shared address space (`100.64.0.0/10`) counts as internal.
+
 ## [0.36.0] — 2026-12-31
 
 User-reported bug batch (reproduced): correctness + CI-gating + SSRF hardening.
