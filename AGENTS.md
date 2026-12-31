@@ -255,11 +255,16 @@ new output paths going through these.
    dot insurance (glibc adds none; match the dnspython path at line ~201), and
    the matcher normalises (`cnames = " ".join(c.rstrip(".") ...)`) as defence in
    depth against a `(?:\s|$)`-anchored rule missing a dotted value. Fixed v0.14.1.
-   Caveat: the two modes are not byte-identical — dnspython returns the FIRST
-   CNAME hop, `AI_CANONNAME` the FINAL canonical name after the whole chain. Every
-   current delegation signature keys on the final vendor-owned domain, so both
-   work; a future signature keyed on an INTERMEDIATE hop could be a degraded-mode
-   false negative (never a false positive) — key on the final domain.
+   Caveat: the two modes are not byte-identical. The dnspython path collects the
+   FIRST CNAME hop AND the A/AAAA answer's FINAL `canonical_name` (v0.37.0 — a
+   multi-hop vanity chain like `www.bbc.com -> www.bbc.com.pri.bbc.com ->
+   bbc.map.fastly.net` otherwise hides the vendor suffix living at the final hop,
+   which the `CNAME`-record query alone never follows); `AI_CANONNAME` (degraded
+   mode) returns only the FINAL canonical name. So a signature on the FINAL
+   vendor-owned domain works in BOTH modes (every current delegation signature does,
+   so key on the final domain), a signature on the FIRST hop works under dnspython
+   but is a degraded-mode false negative, and a signature on a MIDDLE hop (neither
+   first nor final) is collected by neither — never a false positive in any case.
 2. **h2 vs HTTP/1.1.** If the first handshake negotiates ALPN `h2`, sending an
    HTTP/1.1 request on that same socket gets a binary HTTP/2 frame back (reads
    as garbage). Do the GET over a **separate http/1.1-only ALPN connection**.
