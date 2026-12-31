@@ -16,7 +16,7 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
-## [0.16.0] — unreleased
+## [0.16.0] — 2026-12-31
 
 ### Added
 - **HTTPS/SVCB DNS record probe + ECH observation (RFC 9460).** When dnspython
