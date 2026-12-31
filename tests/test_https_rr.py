@@ -87,3 +87,31 @@ def test_summary_formatting():
     assert "h3,h2" in s and "ECH(cloudflare-ech.com)" in s and "hint 104.16.1.1" in s
     assert https_rr_summary({}) == ""
     assert https_rr_summary({"https": {"ech": True, "ech_public_name": None}}) == "ECH"
+
+
+@pytest.mark.skipif(not sc.HAVE_DNS, reason="needs dnspython")
+def test_query_https_rr_sanitises_hostile_values(monkeypatch):
+    # a hostile HTTPS RR: ANSI escape in alpn, garbage mixed into the hints
+    text = ('1 . alpn="\x1b[31mevil,h2" '
+            'ipv4hint="104.16.1.1,not-an-ip,2606:4700::1" '
+            'ipv6hint="2606:4700::1,junk"')
+    monkeypatch.setattr(sc, "HAVE_DNS", True)
+    monkeypatch.setattr(sc._DNS.resolver, "resolve",
+                        lambda *a, **k: [_FakeRR(text)])
+    out = sc._query_https_rr("example.com")
+    assert all("\x1b" not in a for a in out["alpn"])          # ESC stripped
+    assert out["ipv4hint"] == ["104.16.1.1"]                   # non-v4 / garbage dropped
+    assert out["ipv6hint"] == ["2606:4700::1"]                 # garbage dropped
+
+
+def test_ech_public_name_control_chars_stripped(monkeypatch):
+    # a public_name carrying a control byte must not reach output raw
+    pn = "evil\x1b[0m.example"
+    b64 = _ech_config_list(pn)
+    text = f'1 . ech="{b64}"'
+    monkeypatch.setattr(sc, "HAVE_DNS", True)
+    monkeypatch.setattr(sc._DNS.resolver, "resolve",
+                        lambda *a, **k: [_FakeRR(text)])
+    out = sc._query_https_rr("example.com")
+    assert out["ech"] is True
+    assert "\x1b" not in (out["ech_public_name"] or "")

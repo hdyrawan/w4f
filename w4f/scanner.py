@@ -203,6 +203,23 @@ def _parse_ech_public_name(b64: str) -> str | None:
         return None
 
 
+def _valid_ips(values, version: int) -> list[str]:
+    """Keep only entries that parse as an IP of the given version (4 or 6).
+
+    An HTTPS-RR hint is server-controlled; dropping anything that is not a real
+    address both sanitises the field and guarantees it is safe to render and to
+    compare against netblocks later."""
+    out: list[str] = []
+    for v in values:
+        v = v.strip()
+        try:
+            if ipaddress.ip_address(v).version == version and v not in out:
+                out.append(v)
+        except ValueError:
+            pass
+    return out[:8]
+
+
 def _query_https_rr(host: str) -> dict | None:
     """Query the HTTPS (type 65) DNS record (RFC 9460) via dnspython; parse
     ALPN, ipv4hint/ipv6hint and ECH. Returns a dict, or None when there is no
@@ -217,21 +234,25 @@ def _query_https_rr(host: str) -> dict | None:
         return None
     out: dict = {"alpn": [], "ipv4hint": [], "ipv6hint": [],
                  "ech": False, "ech_public_name": None}
+    # Everything here is server-controlled DNS text: strip control characters at
+    # parse time (ANSI-escape injection via a hostile HTTPS RR), exactly as
+    # headers/cookies/cert names are. Keep hints that still parse as IPs.
     for r in ans:
         text = r.to_text()
         m = re.search(r'alpn="([^"]+)"', text)
         if m:
-            out["alpn"] = [a for a in m.group(1).split(",") if a]
+            out["alpn"] = [sanitize_text(a)[:16] for a in m.group(1).split(",") if a][:8]
         m = re.search(r'ipv4hint="([^"]+)"', text)
         if m:
-            out["ipv4hint"] = [a for a in m.group(1).split(",") if a]
+            out["ipv4hint"] = _valid_ips(m.group(1).split(","), 4)
         m = re.search(r'ipv6hint="([^"]+)"', text)
         if m:
-            out["ipv6hint"] = [a for a in m.group(1).split(",") if a]
+            out["ipv6hint"] = _valid_ips(m.group(1).split(","), 6)
         m = re.search(r'ech(?:config)?="([^"]+)"', text)
         if m:
             out["ech"] = True
-            out["ech_public_name"] = _parse_ech_public_name(m.group(1))
+            pn = _parse_ech_public_name(m.group(1))
+            out["ech_public_name"] = sanitize_text(pn)[:128] if pn else None
         break                                    # first record is enough
     if not any((out["alpn"], out["ipv4hint"], out["ipv6hint"], out["ech"])):
         return None
