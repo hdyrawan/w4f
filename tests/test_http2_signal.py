@@ -76,15 +76,22 @@ class TestMatching:
 
 
 class TestRobustness:
-    def test_malformed_http2_observation_does_not_crash(self, synthetic_h2_vendor):
-        # a non-dict / missing fingerprint must degrade to "no h2 signal", not raise
+    # every malformed h2 observation must degrade to "no h2 signal" (never raise,
+    # never fire the rule) — "never raise on a probe". Covers the non-dict tls.http2
+    # shapes AND a dict whose 'fingerprint' is not a usable string.
+    @pytest.mark.parametrize("obs", [
+        {"settings": {}},            # dict, no 'fingerprint' key
+        {"fingerprint": None},       # None fingerprint
+        {"fingerprint": 1234},       # non-string fingerprint
+        {"fingerprint": ["x"]},      # list fingerprint
+        {"fingerprint": 0},          # falsy non-string
+        None, "garbage", ["x"], 42,  # non-dict tls.http2
+    ])
+    def test_malformed_http2_observation_does_not_crash(self, synthetic_h2_vendor, obs):
         r = _result(None)
-        r["tls"]["http2"] = {"settings": {}}        # no 'fingerprint' key
-        fingerprint(r)
-        r["tls"]["http2"] = None
-        fingerprint(r)
-        r["tls"]["http2"] = "garbage"
-        fingerprint(r)
+        r["tls"]["http2"] = obs
+        names = {m["vendor"] for m in fingerprint(r)}   # must not raise
+        assert synthetic_h2_vendor not in names          # and must not fire the rule
 
 
 def test_no_real_vendor_ships_http2_yet():

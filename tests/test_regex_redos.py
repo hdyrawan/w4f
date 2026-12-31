@@ -22,7 +22,7 @@ _BUDGET_S = 0.05
 
 def _all_regexes():
     for name, meta in VENDORS.items():
-        for f in ("header", "cname", "ptr", "server", "cert"):
+        for f in ("header", "cname", "ptr", "server", "cert", "http2"):
             v = meta.get(f)
             if isinstance(v, str):
                 yield name, f, v

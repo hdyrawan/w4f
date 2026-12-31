@@ -17,7 +17,7 @@ def test_every_vendor_has_rules():
         assert rules, f"vendor {name} has no rules"
         has_signal = any(
             rules.get(k) for k in ("headers", "cookies", "cert", "cname", "ptr",
-                                   "nets", "block")
+                                   "http2", "nets", "block")
         )
         assert has_signal, f"vendor {name} has no usable signal kind"
 
@@ -27,7 +27,7 @@ def test_block_only_vendors_never_match_passively():
     path) must be unreachable from the passive fingerprint loop — otherwise
     it would be reported as the target's edge."""
     from w4f.scanner import fingerprint
-    passive_kinds = ("headers", "cookies", "cert", "cname", "ptr", "nets")
+    passive_kinds = ("headers", "cookies", "cert", "cname", "ptr", "http2", "nets")
     block_only = [n for n, r in VENDORS.items()
                   if r.get("block") and not any(r.get(k) for k in passive_kinds)]
     assert block_only, "expected at least one block-only vendor"
