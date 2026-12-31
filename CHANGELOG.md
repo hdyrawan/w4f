@@ -108,6 +108,16 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
   counts as internal.
 
 ### Added
+- **New vendor: `anubis` (TecharoHQ "web AI firewall").** The self-hosted
+  proof-of-work anti-AI-scraper reverse proxy, a gap the incumbent detectors are
+  only now filling. Two vendor-unique passive markers, so collision risk is near
+  zero: a cookie whose name begins `techaro.lol-anubis` (status-independent), and
+  the deny/challenge page served under the fixed `/.within.website/x/cmd/anubis/`
+  asset path plus a "running Anubis version" line (block-page / `--verify`).
+  Modelled `on-prem` (cf. chaitin-safeline). The `X-Anubis-*` headers are
+  deliberately unused — Anubis sets them on the UPSTREAM request, not the client
+  response. Written from scratch from the Anubis source and a live deny page;
+  offline positive/negative tests cover both markers. (No netblock claim.)
 - **HTTP/2 SETTINGS fingerprint as a signal kind (plumbing only).** w4f already
   captures the server's passive h2 SETTINGS fingerprint for free during the
   handshake (`result['tls']['http2']['fingerprint']`) and prints it, but never
