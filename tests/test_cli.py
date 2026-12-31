@@ -406,6 +406,21 @@ class TestFailOn:
                    "--fail-on", "cert-expired"])
         assert rc == 4
 
+    def test_outputs_written_before_gate_exits(self, monkeypatch, tmp_path):
+        # the CI recipe uploads the SARIF AFTER --fail-on trips, so the file
+        # must be written before the exit-4 gate. A refactor that moved the gate
+        # earlier would hand CI an empty/missing artifact -- guard against it.
+        import json
+        from w4f.cli import main
+        self._stub(monkeypatch, cert_health="expired")
+        sarif = tmp_path / "w4f.sarif"
+        rc = main(["--target", "h.example.com", "--no-http", "--quiet",
+                   "--sarif", str(sarif), "--fail-on", "cert-expired"])
+        assert rc == 4
+        data = json.loads(sarif.read_text())
+        assert any(x["ruleId"] == "w4f/cert-expired"
+                   for x in data["runs"][0]["results"])
+
     def test_empty_spec_errors_not_silent(self):
         # a spec that names no condition must error (exit 2), never silently
         # disable the gate and exit 0 — unsafe for a CI check
