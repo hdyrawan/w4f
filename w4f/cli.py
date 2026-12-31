@@ -294,6 +294,51 @@ def _risk_rank(r: dict) -> int:
     return 5
 
 
+# --fail-on: let CI gate on security findings that otherwise exit 0. Each check
+# reads an already-collected field (no new detection, no extra probe). `error`
+# is intentionally absent -- a failed host already forces exit 1.
+_FAIL_ON_CHECKS = {
+    "origin-exposed": lambda r: (r.get("exposure") or {}).get("exposure") == "ORIGIN_EXPOSED",
+    "cert-expired":   lambda r: r.get("cert_health") == "expired",
+    "cert-expiring":  lambda r: r.get("cert_health") == "expiring",
+    "cert-weak":      lambda r: bool(r.get("cert_weak")),
+    "block":          lambda r: bool(r.get("block")),
+    "mtls":           lambda r: bool(r.get("mtls")),
+    "interception":   lambda r: bool(r.get("interception")),
+    "unknown-edge":   lambda r: (r.get("attribution") or {}).get("state") == "UNKNOWN",
+    "ambiguous":      lambda r: (r.get("attribution") or {}).get("state") == "AMBIGUOUS",
+}
+
+
+def parse_fail_on(spec: str) -> list[str]:
+    """Validate a comma-separated --fail-on spec. ``any`` expands to every
+    check. Raises ValueError(token) on an unknown condition."""
+    want: list[str] = []
+    for tok in spec.split(","):
+        tok = tok.strip().lower()
+        if not tok:
+            continue
+        if tok == "any":
+            return list(_FAIL_ON_CHECKS)
+        if tok not in _FAIL_ON_CHECKS:
+            raise ValueError(tok)
+        if tok not in want:
+            want.append(tok)
+    return want
+
+
+def fail_on_hits(results: list[dict], checks: list[str]) -> dict[str, int]:
+    """{check: host-count} for every selected check matching at least one host,
+    in the order the checks were given."""
+    hits: dict[str, int] = {}
+    for name in checks:
+        pred = _FAIL_ON_CHECKS[name]
+        n = sum(1 for r in results if pred(r))
+        if n:
+            hits[name] = n
+    return hits
+
+
 def display_order(results: list[dict], mode: str) -> list[dict]:
     """Console ordering ONLY — the machine outputs (--json/--md/--csv/--sarif)
     stay sorted by hostport so a sweep's files diff cleanly run over run.
@@ -358,6 +403,11 @@ def build_parser() -> argparse.ArgumentParser:
                          "per-target load. For a large single-domain sweep lower "
                          "this or set --delay to pace per domain; raise it for a "
                          "diverse fleet")
+    ap.add_argument("--fail-on", metavar="COND[,COND...]",
+                    help="exit 4 if any host matches a condition, for CI gating. "
+                         "Conditions: " + ", ".join(_FAIL_ON_CHECKS) + ", or "
+                         "'any'. A host error already forces exit 1, so 'error' "
+                         "is not a condition")
     ap.add_argument("--delay", type=float, default=0.0,
                     help="seconds to sleep between submissions (default 0 = no "
                          "pacing); on a 429/503 the per-domain delay doubles up "
@@ -420,6 +470,13 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--timeout must be > 0")
     if args.delay < 0:
         ap.error("--delay must be >= 0")
+    fail_on_checks: list[str] = []
+    if args.fail_on:
+        try:
+            fail_on_checks = parse_fail_on(args.fail_on)
+        except ValueError as e:
+            ap.error(f"--fail-on: unknown condition {str(e)!r}; choose from "
+                     + ", ".join(_FAIL_ON_CHECKS) + ", any")
     for flag, val in (("--path", args.path), ("--ws", args.ws)):
         if val and (not val.startswith("/") or any(
                 ord(c) <= 0x20 or ord(c) == 0x7F for c in val)):
@@ -591,6 +648,16 @@ def main(argv: list[str] | None = None) -> int:
         with open(args.metrics, "w", encoding="utf-8") as f:
             f.write(metrics_doc(results, regressions=baseline_reg_count))
         print(f"METRICS -> {args.metrics}", file=sys.stderr)
+
+    # --fail-on is an explicit opt-in gate: when the user asked to fail on a
+    # finding and it is present, that is the signal they want, so exit 4 takes
+    # precedence over the generic error/baseline codes below.
+    if fail_on_checks:
+        hits = fail_on_hits(results, fail_on_checks)
+        if hits:
+            summary = ", ".join(f"{n} {name}" for name, n in hits.items())
+            print(f"fail-on: {summary}", file=sys.stderr)
+            return 4
 
     # A host that failed is a real failure: signal it so scripts can tell
     # "all clean" from "some hosts errored" without parsing the JSON.

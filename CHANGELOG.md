@@ -5,6 +5,19 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [Unreleased]
+
+### Added
+- **`--fail-on COND[,COND...]` for CI gating.** w4f otherwise exits 0 whatever
+  it finds; `--fail-on` makes a chosen security finding fail the run with a
+  dedicated **exit 4**, so a pipeline can break on it without parsing the JSON.
+  Conditions read fields the scan already collected (no new probe):
+  `origin-exposed`, `cert-expired`, `cert-expiring`, `cert-weak`, `block`,
+  `mtls`, `interception`, `unknown-edge`, `ambiguous`, or `any`. `error` is not
+  a condition — an errored host already forces exit 1. When set and matched,
+  exit 4 takes precedence over 1/3, and a one-line `fail-on:` summary is printed
+  to stderr. See docs/output.md.
+
 ## [0.29.0] — 2026-12-31
 
 ### Added

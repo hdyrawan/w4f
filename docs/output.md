@@ -232,9 +232,38 @@ time.
 | 1 | at least one host had an error; results are still written |
 | 2 | invalid options, no targets, or an unreadable target file |
 | 3 | `--baseline` only: the scan is clean but a host regressed vs the baseline |
+| 4 | `--fail-on` only: a host matched a gated finding (see below) |
 
 Exit 1 (a host errored) takes precedence over 3, so a scheduled run should treat
 **both** 1 and 3 as "look at this" — an errored host can mask a regression.
+
+### `--fail-on` — gate CI on findings
+
+By default w4f exits 0 whatever it finds (an error forces 1, a baseline
+regression 3). `--fail-on COND[,COND...]` makes a chosen finding fail the run
+with **exit 4**, so a security finding can break a pipeline without parsing the
+JSON. Each condition reads a field the scan already collected — no new probe:
+
+| Condition | Fires when a host is |
+|---|---|
+| `origin-exposed` | exposure `ORIGIN_EXPOSED` (edge bypassable, raw origin reachable) |
+| `cert-expired` / `cert-expiring` | leaf certificate expired / within the soon window |
+| `cert-weak` | weak signature hash or undersized key |
+| `block` | serving a WAF/edge block page |
+| `mtls` | requiring a client certificate |
+| `interception` | reached through a TLS-inspection middlebox |
+| `unknown-edge` / `ambiguous` | attributed to no edge / to more than one |
+| `any` | matching any of the above |
+
+`error` is not a condition — an errored host already forces exit 1. When
+`--fail-on` is set and matches, exit 4 takes precedence over 1 and 3 (it is the
+gate you asked for); on no match the usual 0/1/3 applies. w4f prints a one-line
+`fail-on: <n> <condition>, …` summary to stderr.
+
+```bash
+# break the build if any monitored host exposes its origin or ships a bad cert
+w4f --target-json hosts.json --fail-on origin-exposed,cert-expired,cert-weak --quiet
+```
 
 ## Examples
 

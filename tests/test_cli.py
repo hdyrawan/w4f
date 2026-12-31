@@ -317,6 +317,58 @@ class TestHostportValidation:
         assert ok and msg == ""
 
 
+class TestFailOn:
+    """--fail-on CI gating over already-collected findings."""
+
+    def test_parse_valid_and_dedup(self):
+        from w4f.cli import parse_fail_on
+        assert parse_fail_on("origin-exposed, cert-weak") == ["origin-exposed", "cert-weak"]
+        # whitespace, trailing comma, and a duplicate collapse
+        assert parse_fail_on(" cert-weak , cert-weak ,") == ["cert-weak"]
+
+    def test_parse_any_expands_to_all(self):
+        from w4f.cli import parse_fail_on, _FAIL_ON_CHECKS
+        assert parse_fail_on("any") == list(_FAIL_ON_CHECKS)
+
+    def test_parse_unknown_raises(self):
+        from w4f.cli import parse_fail_on
+        with pytest.raises(ValueError):
+            parse_fail_on("origin-exposed,bogus")
+
+    def test_hits_counts_and_order(self):
+        from w4f.cli import fail_on_hits, _FAIL_ON_CHECKS
+        results = [
+            {"exposure": {"exposure": "ORIGIN_EXPOSED"}},
+            {"cert_health": "expired"},
+            {"cert_weak": ["SHA-1 signature"]},
+            {"attribution": {"state": "UNKNOWN"}},
+            {"exposure": {"exposure": "PROTECTED"}, "cert_health": "ok"},  # clean
+        ]
+        hits = fail_on_hits(results, list(_FAIL_ON_CHECKS))
+        assert hits == {"origin-exposed": 1, "cert-expired": 1,
+                        "cert-weak": 1, "unknown-edge": 1}
+        # order follows the requested checks, only matches reported
+        assert list(fail_on_hits(results, ["cert-weak", "block", "origin-exposed"])) \
+            == ["cert-weak", "origin-exposed"]
+
+    def test_hits_empty_when_clean(self):
+        from w4f.cli import fail_on_hits
+        clean = [{"exposure": {"exposure": "PROTECTED"}, "cert_health": "ok"}]
+        assert fail_on_hits(clean, ["origin-exposed", "cert-expired", "cert-weak"]) == {}
+
+    def test_error_is_not_a_condition(self):
+        # `error` is deliberately absent (a host error already forces exit 1)
+        from w4f.cli import _FAIL_ON_CHECKS
+        assert "error" not in _FAIL_ON_CHECKS
+
+    def test_bogus_condition_exits_before_scanning(self):
+        # an unknown condition must argparse-error (exit 2) without a network hop
+        from w4f.cli import main
+        with pytest.raises(SystemExit) as ei:
+            main(["--target", "example.com", "--fail-on", "nope"])
+        assert ei.value.code == 2
+
+
 class TestThrottle:
     def test_base_delay_unchanged(self):
         from w4f.cli import Throttle
