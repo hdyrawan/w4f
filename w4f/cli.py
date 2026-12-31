@@ -499,7 +499,7 @@ def main(argv: list[str] | None = None) -> int:
             if _blind and all(c in _blind for c in fail_on_checks):
                 # the whole gate is blind -- as useless (and as unsafe) as an
                 # empty spec, so fail closed rather than pass green.
-                ap.error("--fail-on " + ",".join(_blind) + " needs the "
+                ap.error("--fail-on " + ", ".join(_blind) + " needs the "
                          "'cryptography' package: certificates are not parsed "
                          "without it, so these conditions can never match "
                          "(install w4f[full])")
