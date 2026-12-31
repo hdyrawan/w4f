@@ -80,6 +80,9 @@ def host_header(host: str, port: int) -> str:
     return h if port == 443 else f"{h}:{port}"
 
 
+_INTERNAL_REDIRECT = "redirect to internal address refused"
+
+
 def _connect_error_rank(e: Exception) -> int:
     """How much a failed connect says about the host (higher = more)."""
     if isinstance(e, ConnectionRefusedError):
@@ -92,17 +95,25 @@ def _connect_error_rank(e: Exception) -> int:
     return 1
 
 
-def _connect(address: tuple[str, int], timeout: float) -> socket.socket:
+def _connect(address: tuple[str, int], timeout: float,
+             public_only: bool = False) -> socket.socket:
     """``socket.create_connection`` that reports the most useful failure.
 
     The stdlib raises the LAST address's error. On a machine without IPv6
     that is "Network is unreachable" for every dual-stack host, which hides
     the IPv4 timeout or refusal that actually describes it.
+
+    ``public_only`` refuses internal addresses at the moment of connecting, on
+    the very address being dialled, so a name that resolved to a public address
+    when it was checked cannot be re-pointed at an internal one (DNS rebinding).
     """
     host, port = address
     best: Exception | None = None
     for family, kind, proto, _, sockaddr in socket.getaddrinfo(
             host, port, 0, socket.SOCK_STREAM):
+        if public_only and _is_internal_literal(sockaddr[0]):
+            best = OSError(_INTERNAL_REDIRECT)
+            break
         sock = None
         try:
             sock = socket.socket(family, kind, proto)
@@ -406,6 +417,31 @@ def _extract_org(name) -> str:
     return orgs[0] if orgs else ""
 
 
+_SCT_OID = "1.3.6.1.4.1.11129.2.4.2"       # embedded CT timestamps (RFC 6962)
+_CABF_POLICY_PREFIX = "2.23.140.1."        # CA/Browser Forum reserved policies
+
+
+def _publicly_issued(cert) -> bool | None:
+    """Does the leaf carry the marks browsers require of a public CA?
+
+    Public leaves embed Certificate Transparency timestamps and/or assert a
+    CA/Browser Forum policy. A private CA (corporate, inspection gateway) has no
+    reason to do either. Unlike the issuer's name, this is not a word a private
+    CA may happen to share with a public one. None when extensions are unreadable.
+    """
+    try:
+        for ext in cert.extensions:
+            if ext.oid.dotted_string == _SCT_OID:
+                return True
+            if ext.oid == ExtensionOID.CERTIFICATE_POLICIES and any(
+                    p.policy_identifier.dotted_string.startswith(_CABF_POLICY_PREFIX)
+                    for p in ext.value):
+                return True
+        return False
+    except Exception:
+        return None
+
+
 def _parse_cert(der: bytes) -> dict | None:
     if not HAVE_CRYPTO:
         return {"note": "cryptography not installed; install python3-cryptography for cert details"}
@@ -466,6 +502,7 @@ def _parse_cert(der: bytes) -> dict | None:
         na = na.replace(tzinfo=timezone.utc)
     now = datetime.now(timezone.utc)
     return {
+        "publicly_issued": _publicly_issued(cert),
         "subject": _name(subject) or "(empty)",
         "issuer": _name(issuer) or "(empty)",
         "issuer_org": _extract_org(issuer),
@@ -785,8 +822,12 @@ def _is_internal_literal(h: str) -> bool:
             ip = ipaddress.ip_address(socket.inet_aton(bare))
         except (OSError, ValueError, UnicodeError):
             return False
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    # not is_global also covers shared address space (100.64.0.0/10: carrier NAT,
+    # overlay VPNs, cloud metadata), which is_private does not
     return (ip.is_private or ip.is_loopback or ip.is_link_local
-            or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
+            or ip.is_reserved or ip.is_multicast or ip.is_unspecified
+            or not ip.is_global)
 
 
 def _host_resolves_internal(h: str) -> bool:
@@ -795,8 +836,8 @@ def _host_resolves_internal(h: str) -> bool:
     points at an internal service (`internal.attacker.example` -> 10.0.0.1) is
     the same SSRF hole as a loopback literal, so check the resolved address too.
     A name that does not resolve is not internal (the connection would fail
-    anyway). Best-effort: a rebind between this check and the connect is a
-    narrower residual than the literal bypass this closes.
+    anyway). A rebind between this check and the connect is caught by
+    ``_connect(public_only=True)``.
     """
     if _is_internal_literal(h):
         return True
@@ -827,10 +868,23 @@ def http_get(host: str, port: int, path: str, timeout: float,
             "Connection: close\r\n\r\n"
         )
 
+    # Whether the target itself is internal is judged on the address the FIRST
+    # connection actually reached, not on a fresh lookup: the target controls its
+    # own DNS, so one extra internal A record would otherwise switch the guard off.
+    peer: list[str] = []
+    guard = False
+
     def _once(verify: bool, h: str, p: int, pth: str) -> dict:
         sock = None
         try:
-            sock = _connect((h, p), timeout=timeout)
+            # (the keyword is passed only when armed, so the first hop is unchanged)
+            sock = (_connect((h, p), timeout=timeout, public_only=True) if guard
+                    else _connect((h, p), timeout=timeout))
+            if not peer:
+                try:
+                    peer.append(sock.getpeername()[0])
+                except (OSError, AttributeError):
+                    peer.append(h)
             ctx = ssl.create_default_context() if verify else _unverified_ctx()
             ctx.set_alpn_protocols(["http/1.1"])
             with ctx.wrap_socket(sock, server_hostname=h) as ts:
@@ -880,11 +934,14 @@ def http_get(host: str, port: int, path: str, timeout: float,
         return result
 
     cur_host, cur_port, cur_path = host, port, path
+    prev_host = host
     redirects: list[str] = []
     result: dict = {"status": "ERROR: no response", "headers": {}, "set-cookie-list": []}
     for _hop in range(max_redirects + 1):
         result = _probe(True, cur_host, cur_port, cur_path)
         if result["status"].startswith("ERROR"):
+            if _INTERNAL_REDIRECT in result["status"]:
+                result["redirects"], result["final_host"] = redirects, prev_host
             return result
         loc = (result.get("headers") or {}).get("location", "")
         if loc and result["status"].startswith(("HTTP/1.1 3", "HTTP/1.0 3", "HTTP/2 3")):
@@ -905,13 +962,14 @@ def http_get(host: str, port: int, path: str, timeout: float,
                 nxt = u.hostname or cur_host
                 # A hostile target must not steer the scanner at internal
                 # services via a redirect: refuse a hop to a local/private
-                # literal unless the original target was itself one.
-                if _host_resolves_internal(nxt) and not _host_resolves_internal(host):
-                    result["status"] = "ERROR: redirect to internal address refused"
+                # address unless the original target was itself one.
+                guard = not _is_internal_literal(peer[0] if peer else host)
+                if guard and _host_resolves_internal(nxt):
+                    result["status"] = f"ERROR: {_INTERNAL_REDIRECT}"
                     result["redirects"] = redirects
                     result["final_host"] = cur_host
                     return result
-                cur_host = nxt
+                prev_host, cur_host = cur_host, nxt
                 cur_port = nxt_port
                 cur_path = u.path or "/"
                 if u.query:
@@ -985,6 +1043,11 @@ def fingerprint(result: dict) -> list[dict]:
     # O is customer-settable, so including them let a customer cert whose
     # hostname/org merely CONTAINED a vendor word (fastly-reviews.example.com,
     # O=Fastly Fan Club) forge a weight-25 misattribution. Issuer-only.
+    if (cert.get("publicly_issued") is False
+            and pin_trust_warning(cert, result.get("chain_verified"))):
+        # A re-signed certificate names whoever re-signed it, not the host's edge
+        # (a Cloudflare Gateway issuer is not evidence of a Cloudflare CDN).
+        cert = {}
     cert_text = " ".join([
         str(cert.get("issuer", "")), str(cert.get("issuer_org", "")),
     ]).lower()
@@ -1380,7 +1443,13 @@ def pin_trust_warning(cert: dict, chain_verified) -> str | None:
         return None
     if any(ca in issuer for ca in _INSPECTION_CA_ISSUERS):
         return None                            # detect_interception already owns this
-    if any(ca in issuer for ca in _PUBLIC_CA_MARKERS):
+    # Certificate evidence decides when we have it. The issuer NAME is only a
+    # fallback for results that lack it: names give both errors (an inspection
+    # gateway sold by "Cloudflare" reads as public, a small public CA does not).
+    public = cert.get("publicly_issued")
+    if public is None:
+        public = any(ca in issuer for ca in _PUBLIC_CA_MARKERS)
+    if public:
         return None
     name = cert.get("issuer_org") or cert.get("issuer") or "?"
     return (f"issuer {name!r} is not a recognized public CA; the chain verified "

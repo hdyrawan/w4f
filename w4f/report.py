@@ -1385,6 +1385,7 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
             "alpn": (r.get("tls") or {}).get("alpn", ""),
             "mtls": bool(r.get("mtls")),
             "spki_sha256": r.get("spki_sha256", ""),
+            "pin_caveat": r.get("pin_caveat", ""),
             "http_status": ((r.get("tls") or {}).get("http") or {}).get("status", ""),
             "error": err or "",
             "confidence": top.get("confidence", ""),
@@ -1845,6 +1846,8 @@ def _finding_tags(r: dict) -> str:
         out.append('<span class="tag crit">BLOCK ' + _html.escape(str((r["block"] or {}).get("vendor", ""))) + '</span>')
     if r.get("interception"):
         out.append('<span class="tag crit">INTERCEPTED</span>')
+    if r.get("pin_caveat"):
+        out.append('<span class="tag warn">UNVERIFIED-PIN</span>')
     if _attribution(r).get("header_mismatch"):
         out.append('<span class="tag warn">CDN-UNVERIFIED</span>')
     if r.get("error"):
@@ -1872,4 +1875,6 @@ def _finding_detail(r: dict) -> str:
                 f"or an uncommon edge IP such as BYOIP)")
     if r.get("error"):
         return str(r.get("error"))[:120]
+    if r.get("pin_caveat"):
+        return str(r["pin_caveat"])
     return ""
