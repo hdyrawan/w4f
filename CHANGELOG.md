@@ -7,14 +7,6 @@ publish — see AGENTS.md).
 
 ## [Unreleased]
 
-### Added
-- **`yandex` edge signature (151 vendors).** A live sweep found `www.yandex.com`
-  (served from Yandex's AS13238, reverse DNS `yandex.ru`) reported UNKNOWN. Added a
-  signature keyed on the Yandex-controlled PTR `yandex.ru`/`yandex.net` — a
-  non-Yandex host cannot present it. Keyed on the PTR rather than the AS netblock
-  on purpose: a Yandex Cloud *customer* VM is an origin in the same AS and must not
-  be mislabelled as the Yandex edge. Parallel to `baidu-bfe`.
-
 ### Fixed
 - **Google edge (GFE) attribution — gstatic and Google's static front end no
   longer read as `UNKNOWN`.** A live sweep surfaced a host served from

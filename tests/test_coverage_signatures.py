@@ -131,13 +131,9 @@ POSITIVE = [
     ("kakao", C("example.kgns3.com")),
     ("aliyun", C("www.example.com.w.cdngslb.com")),
     ("aliyun", H("ali-swift-global-savetime", "1798645684")),
-    ("yandex", {"ptr": ["yandex.ru"]}),
-    ("yandex", {"ptr": ["m.yandex.net"]}),
 ]
 
 NEGATIVE = [
-    ("yandex", {"ptr": ["notyandex.ru"]}),
-    ("yandex", {"ptr": ["yandex.ru.evil.com"]}),   # attacker-appended suffix
     ("cdn77", H("server", "my-cdn77-proxy")),
     ("cdn77", IP("79.127.236.10")),
     ("cachefly", H("server", "CFS-Gateway")),
