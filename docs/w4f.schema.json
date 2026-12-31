@@ -24,7 +24,21 @@
           "type": "string",
           "enum": ["expired", "expiring", "ok"]
         },
+        "cert_weak": {
+          "description": "The sibling of cert_health: present only when the certificate uses deprecated crypto (a list of reasons, e.g. 'SHA-1 signature', 'RSA key 1024 bits'). Absent when the crypto is sound. Drives --fail-on cert-weak.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
         "mtls": { "type": "boolean" },
+        "interception": {
+          "description": "Present only when a TLS-inspection middlebox on the SCANNER's own network answered instead of the target — NOT the target's edge. The reported SPKI/identity then belongs to the middlebox. Drives --fail-on interception.",
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "by": { "type": "string" },
+            "evidence": { "type": "string" }
+          }
+        },
         "verdict": { "type": "array", "items": { "type": "object" } },
         "attribution": { "$ref": "#/$defs/attribution" },
         "exposure": { "$ref": "#/$defs/exposure" }
