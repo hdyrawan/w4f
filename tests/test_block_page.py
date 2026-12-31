@@ -173,6 +173,51 @@ class TestMatchOther:
         assert got and got["vendor"] == "wallarm"
 
 
+class TestNeedsBlockStatus:
+    """A rule flagged needs_block_status keys on a marker the vendor emits on
+    EVERY response (Imperva's incap_ses cookie, Wordfence's asset string), so it
+    must count as a block only when the status is a refusal — otherwise it fires
+    on a healthy 200 passthrough reached via --verify (trap #8, verify path)."""
+
+    def _m(self, raw: bytes):
+        p = parse_http_response(raw)
+        return match_block_page(p["title"], p["head_text"], p["body_text"], p["status"])
+
+    def test_imperva_cookie_on_healthy_200_is_not_a_block(self):
+        # incap_ses is set on every Imperva response; a 200 passthrough is NOT a block.
+        got = self._m(b"HTTP/1.1 200 OK\r\nSet-Cookie: incap_ses_42=abc; path=/\r\n\r\n"
+                      b"<html><title>Welcome</title><body>our homepage</body></html>")
+        assert got is None
+
+    def test_imperva_cookie_on_refusal_status_is_a_block(self):
+        # The same marker on a 403 is a real Incapsula block (and catches the page
+        # whose body says "Incapsula" that the case-sensitive rule-61 token misses).
+        got = self._m(b"HTTP/1.1 403 Forbidden\r\nSet-Cookie: incap_ses_42=abc\r\n\r\n"
+                      b"<html><body>Request unsuccessful.</body></html>")
+        assert got and got["vendor"] == "imperva"
+
+    def test_wordfence_asset_on_healthy_200_is_not_a_block(self):
+        # 'wordfence' appears in asset URLs of every WP site running it.
+        got = self._m(b"HTTP/1.1 200 OK\r\n\r\n"
+                      b"<html><title>My Blog</title>"
+                      b"<link href='/wp-content/plugins/wordfence/css/x.css'></html>")
+        assert got is None
+
+    def test_wordfence_asset_on_refusal_status_is_a_block(self):
+        got = self._m(b"HTTP/1.1 403 Forbidden\r\n\r\n"
+                      b"<html><body>Wordfence blocked your request.</body></html>")
+        assert got and got["vendor"] == "wordfence"
+
+    def test_block_specific_200_page_still_matches(self):
+        # SecureSphere answers 200 with block-specific body; its rule is NOT flagged,
+        # so it must still match on a 200 (the fix must not status-gate every rule).
+        got = self._m(b"HTTP/1.1 200 OK\r\n\r\n"
+                      b"<html><title>Error</title><body>The incident id is 7. "
+                      b"This page can't be displayed. "
+                      b"contact support for additional information.</body></html>")
+        assert got and got["vendor"] == "imperva" and got.get("deployment") == "on-prem"
+
+
 class TestParseHttpResponse:
     def test_headers_lowercased_and_split(self):
         data = (

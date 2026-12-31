@@ -1512,7 +1512,19 @@ def match_block_page(title: str, head_text: str, body_text: str, status: str) ->
     Returns {vendor, title, status} or None when nothing matches.
     """
     t = title.lower()
+    blocking = status_is_blocking(status)
     for name, rule in _block_rules():
+        # A rule flagged needs_block_status keys on a marker the vendor emits on
+        # EVERY response (Imperva's incap_ses cookie, Wordfence's asset string),
+        # not on block-page content — so it only indicates a block when the HTTP
+        # status is itself a refusal. The passive caller already gates the whole
+        # match on status_is_blocking; --verify does NOT (a 200 block page like
+        # SecureSphere must still match), so without this per-rule gate those two
+        # markers fire on a healthy 200 passthrough and get booked as a provoked
+        # block (trap #8, surviving on the verify path). A block-specific rule
+        # (block-page title/body) is left unflagged and still matches at any status.
+        if rule.get("needs_block_status") and not blocking:
+            continue
         if "title" in rule and not re.search(rule["title"], t):
             continue
         if any(m not in body_text for m in rule.get("body", ())):

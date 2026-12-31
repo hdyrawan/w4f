@@ -11,7 +11,12 @@ VENDOR = {'name': 'imperva',
                          'contact support for additional information'],
             'deployment': 'on-prem', 'priority': 60},
            {'body_any': ['incapsula'], 'deployment': 'cloud', 'priority': 61},
-           {'head': ['incap_ses'], 'deployment': 'cloud', 'priority': 62}],
+           {'head': ['incap_ses'], 'deployment': 'cloud', 'priority': 62,
+            # incap_ses is set on EVERY Imperva response, not just blocks, so it
+            # only marks a block when the status is a refusal (trap #8). It still
+            # catches the real 403 block page whose body says "Incapsula" (capital
+            # I) that the case-sensitive rule-61 body token misses.
+            'needs_block_status': True}],
  'headers': {'x-iinfo': None, 'x-cdn': 'incap|imperva', 'server': 'imperva'},
  'cookies': ['^incap_ses', '^visid_incap', '^incap_visid_'],
  'cert': 'imperva',

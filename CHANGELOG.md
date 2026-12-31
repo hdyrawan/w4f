@@ -48,6 +48,24 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
   cert reorder how its name renders (CVE-2021-42574 class). They are now dropped.
 
 ### Fixed
+- **Trap #8 survived on the `--verify` path: a healthy host could be booked as a
+  provoked block (false PROTECTED).** The passive block-page matcher is gated on a
+  refusal status (`status_is_blocking`), but `verify_block()` matched the probe
+  response with no such gate — and two block rules key on a marker the vendor emits
+  on *every* response, not on block-page content: Imperva's `incap_ses` cookie and
+  Wordfence's `wordfence` asset string (present in the asset URLs of any WordPress
+  site running it). So a host that passed the `--verify` probe with a healthy 200
+  was recorded as `block {source: verify, confidence: 95}` → exposure `PROTECTED`
+  with "a WAF filtered this host", a fabricated active-filtering claim and exactly
+  the passive-vs-verify provenance confusion the contract forbids. Fix: a per-rule
+  `needs_block_status` flag marks such always-present markers, and `match_block_page`
+  counts them as a block only when the status is a refusal — so a 200 passthrough no
+  longer matches, while a real 403 Incapsula/Wordfence block still does (the cookie
+  rule also catches the Incapsula 403 page whose body says "Incapsula", which the
+  case-sensitive rule-61 body token misses), and a genuinely-200 block page
+  (SecureSphere, keyed on block-specific body text) is left unflagged and still
+  matches. Found by a block-matcher hunt; regression-tested (healthy-200 → no block,
+  refusal-status → block, 200 block page unchanged).
 - **Four over-broad signatures that produced false positives** (found by an
   adversarial specificity audit, each verified through the live matcher):
   `tencent-edgeone` keyed a CNAME on the bare label `edgeone.<anything>` — not a

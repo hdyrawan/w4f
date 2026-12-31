@@ -44,6 +44,8 @@ _BLOCK_KEYS = {
     "vendor",        # reported name when it differs from the signature name
     "interception",  # True = a box on the SCANNER's path, not the target's edge
     "deployment",    # which product variant this page identifies
+    "needs_block_status",  # True = marker is present on healthy responses too, so
+                           # trust it as a block only when the status is a refusal
 }
 # How the vendor sits in front of the origin. This decides which interception
 # route can work at all — a cloud edge is reached by DNS delegation/anycast
@@ -214,6 +216,9 @@ def _validate_block(name: str, block) -> None:
             raise SignatureError(
                 f"{name}: block deployment {rule['deployment']!r} "
                 f"not in {sorted(_DEPLOYMENTS)}")
+        for flag in ("interception", "needs_block_status"):
+            if flag in rule and not isinstance(rule[flag], bool):
+                raise SignatureError(f"{name}: block {flag} must be a bool")
 
 
 def validate_references(vendors: dict[str, dict]) -> None:
