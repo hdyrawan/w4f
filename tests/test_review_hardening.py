@@ -26,6 +26,32 @@ def test_control_chars_stripped_from_response():
     assert sanitize_text("ok\ttab") == "ok tab"
 
 
+def test_control_chars_stripped_from_cname_ptr_stdlib_resolver(monkeypatch):
+    # CNAME/PTR are remote-controlled DNS text. The stdlib resolver fallbacks
+    # (getaddrinfo AI_CANONNAME for CNAME, gethostbyaddr for PTR) hand back the C
+    # string verbatim, so a hostile zone could smuggle ANSI/control bytes to the
+    # terminal. resolve() sanitizes them at ingest, like headers/cert/title.
+    import socket as _s
+    import w4f.scanner as sc
+    HOSTILE = "\x1b[31mPWNED\x1b[0m.evil\x00.example"
+    monkeypatch.setattr(sc, "HAVE_DNS", False)         # force the stdlib path
+
+    def fake_gai(host, port, *a, **k):
+        if k.get("flags", 0) & _s.AI_CANONNAME:        # the CNAME canonname lookup
+            return [(_s.AF_INET, _s.SOCK_STREAM, 0, HOSTILE, ("203.0.113.5", 0))]
+        return [(_s.AF_INET, _s.SOCK_STREAM, 0, "", ("203.0.113.5", 0))]
+
+    monkeypatch.setattr(sc.socket, "getaddrinfo", fake_gai)
+    monkeypatch.setattr(sc.socket, "gethostbyaddr", lambda ip: (HOSTILE, [], [ip]))
+
+    out = sc.resolve("host.example.com")
+    names = (out["cname"] + out["ptr"]
+             + [n for ns in out["ptr_by_ip"].values() for n in ns])
+    assert names, "expected the stdlib fallbacks to collect a cname and ptr"
+    for n in names:
+        assert "\x1b" not in n and "\x00" not in n, f"control byte survived: {n!r}"
+
+
 def test_csv_formula_injection_neutralised():
     out = csv_doc([{"host": "a", "port": 443, "error": "=HYPERLINK(\"x\")"}])
     assert "'=HYPERLINK" in out

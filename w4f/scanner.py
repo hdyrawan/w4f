@@ -407,6 +407,16 @@ def resolve(host: str) -> dict:
                     out["cname"].append(canon)
         except Exception as e:
             log.debug("canonical-name lookup failed for %s: %s", host, e)
+    # CNAME/PTR are remote-controlled DNS text like every other probed field, but
+    # the stdlib resolver fallbacks (getaddrinfo AI_CANONNAME, gethostbyaddr) hand
+    # back the C string verbatim, so a hostile authoritative/reverse zone could
+    # smuggle control/ANSI bytes into the terminal (dnspython presentation-escapes
+    # its records, the stdlib paths do not). Sanitize once here so EVERY ingest path
+    # is covered — consistent with headers/cert/title, which sanitize at parse.
+    out["cname"] = [sanitize_text(c) for c in out["cname"]]
+    out["ptr"] = [sanitize_text(p) for p in out["ptr"]]
+    out["ptr_by_ip"] = {ip: [sanitize_text(p) for p in ps]
+                        for ip, ps in out["ptr_by_ip"].items()}
     return out
 
 

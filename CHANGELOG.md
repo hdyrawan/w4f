@@ -24,6 +24,17 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
 > truly warrants. They are separable commits — defer or drop to ship the rest.
 
 ### Security
+- **CNAME/PTR were not sanitized at ingest — control/ANSI bytes could reach the
+  terminal.** Every other remote-controlled field (headers, cookies, cert names,
+  `<title>`) passed through `sanitize_text` at parse, but the DNS-delegation fields
+  did not. dnspython presentation-escapes its records, but the stdlib resolver
+  fallbacks w4f also uses — `getaddrinfo(AI_CANONNAME)` for CNAME and
+  `gethostbyaddr` for PTR (degraded no-dnspython mode) — hand back the C string
+  verbatim, so a hostile authoritative/reverse zone could smuggle ANSI escapes into
+  the operator's terminal (the terminal formatters render cname/ptr unescaped,
+  trusting ingest). `resolve()` now sanitizes cname/ptr/ptr_by_ip once before
+  returning, covering every ingest path. Found by an output-safety hunt; regression-
+  tested on the stdlib path.
 - **ReDoS in seven delegation regexes.** CNAME/PTR rules (akamai, chinacache,
   volcengine, jiasule, knownsec, netease, tencent-edgeone) used a
   `(?:[a-z0-9-]+\.)*` subdomain prefix that backtracks catastrophically on
