@@ -905,9 +905,14 @@ def fingerprint(result: dict) -> list[dict]:
             headers["_status"] = m.group(1)
     set_cookies = http_layer.get("set-cookie-list") or []
     cert = result.get("cert") or {}
+    # A cert vendor signal is a claim about ISSUANCE ("cert issuance is
+    # authoritative", weight 25): match only the ISSUER (the CA that signed),
+    # never the SUBJECT. The subject CN is the host's own name and the subject
+    # O is customer-settable, so including them let a customer cert whose
+    # hostname/org merely CONTAINED a vendor word (fastly-reviews.example.com,
+    # O=Fastly Fan Club) forge a weight-25 misattribution. Issuer-only.
     cert_text = " ".join([
         str(cert.get("issuer", "")), str(cert.get("issuer_org", "")),
-        str(cert.get("subject", "")), str(cert.get("subject_org", "")),
     ]).lower()
     cnames = " ".join(c.rstrip(".") for c in result.get("cname", [])).lower()
     # The ECH public_name (HTTPS RR, RFC 9460) is a vendor-owned delegation

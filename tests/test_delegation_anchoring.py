@@ -69,3 +69,28 @@ def test_ptr_matches_real_rejects_substring(vendor, real, attacks):
         assert vendor in _hits(ptr=real), f"{vendor} must match real PTR {real}"
     for a in attacks:
         assert vendor not in _hits(ptr=a), f"{vendor} must NOT match {a}"
+
+
+# ---- cert attribution is issuer-based, never subject-based (weight-25 FP guard) ----
+
+def _cert_hits(issuer_org="", subject="", issuer=""):
+    r = {"ips": ["203.0.113.9"], "cname": [], "ptr": [],
+         "cert": {"issuer": issuer, "issuer_org": issuer_org,
+                  "subject": subject, "subject_org": ""},
+         "tls": {"http": {"headers": {"server": "zzz"}, "set-cookie-list": []}}}
+    return {m["vendor"] for m in fingerprint(r)}
+
+
+@pytest.mark.parametrize("issuer_org,subject,vendor,should", [
+    # a cert ISSUED BY the vendor CA attributes the vendor (authoritative)
+    ("Cloudflare, Inc.", "CN=www.customer.com", "cloudflare", True),
+    ("Akamai Technologies, Inc.", "CN=www.customer.com", "akamai", True),
+    # a customer cert whose SUBJECT merely contains the vendor word must NOT —
+    # the subject CN is the host's own name, the subject O is customer-settable
+    ("Let's Encrypt", "CN=blog.cloudflare-tips.com", "cloudflare", False),
+    ("DigiCert Inc", "CN=fastly-reviews.example.com", "fastly", False),
+    ("Let's Encrypt", "O=Fastly Fan Club, CN=blog.example.com", "fastly", False),
+    ("Sectigo Limited", "CN=imperva-watch.example.org", "imperva", False),
+])
+def test_cert_attribution_is_issuer_based(issuer_org, subject, vendor, should):
+    assert (vendor in _cert_hits(issuer_org=issuer_org, subject=subject)) is should
