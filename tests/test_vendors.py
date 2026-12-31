@@ -458,3 +458,31 @@ def test_runs_on_references_are_edge_carriers_with_nets():
                 f"{name} runs_on {carrier}, which is an origin role (not an edge carrier)"
             assert cmeta.get("nets"), \
                 f"{name} runs_on {carrier}, which publishes no nets — fix can never confirm it"
+
+
+def test_requires_gates_are_wellformed():
+    # `requires` (aws-waf, google-gfe, …) is correctness-critical: it stops a weak
+    # signal from firing a vendor on its own. A malformed clause (bad regex, a
+    # missing field, an unknown kind) would silently break the gate — and the
+    # regex-compile test above does not reach into `requires`. Validate every
+    # alternative (a dict, or an AND-list of dicts) here.
+    valid_kinds = {"header", "cookie", "cert", "cname", "ptr", "netblock"}
+    for name, rules in VENDORS.items():
+        reqs = rules.get("requires")
+        if not reqs:
+            continue
+        assert isinstance(reqs, list), f"{name}: requires must be a list"
+        for alt in reqs:
+            specs = alt if isinstance(alt, list) else [alt]
+            for spec in specs:
+                assert isinstance(spec, dict), f"{name}: requires spec must be a dict"
+                kind = spec.get("kind")
+                assert kind in valid_kinds, f"{name}: requires kind {kind!r} invalid"
+                if kind == "header":
+                    assert spec.get("name"), f"{name}: header requires needs a name"
+                if kind == "netblock":
+                    assert spec.get("nets"), f"{name}: netblock requires needs nets"
+                elif kind in ("cookie", "cert", "cname", "ptr"):
+                    assert spec.get("re"), f"{name}: {kind} requires needs re"
+                if spec.get("re"):
+                    re.compile(spec["re"])  # raises on a bad pattern
