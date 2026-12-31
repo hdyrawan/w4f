@@ -102,3 +102,17 @@ def test_threatx_does_not_fire_on_generic_request_id_header():
 def test_distil_is_an_imperva_product_not_a_rival_edge():
     from w4f.vendors import VENDORS
     assert VENDORS["distil"].get("product_of") == ["imperva"]
+
+
+def test_aws_waf_awsalb_cookie_is_case_insensitive_and_gated():
+    """Trap #13 regression: AWS ALB stickiness cookies are UPPERCASE
+    (AWSALB/AWSALBCORS/AWSALBAPP). A lowercase case-sensitive pattern matched
+    none of them (ships, never fires). The cookie is load-bearing only behind
+    the WAF `requires` gate, so it must corroborate when gated and stay silent
+    when not (no false positive from a bare ALB stickiness cookie)."""
+    gate = {"server": "x", "x-amz-id": "abc"}  # satisfies `requires`
+    for ck in ("AWSALB", "AWSALBCORS", "AWSALBAPP", "awsalb"):
+        assert "aws-waf" in _names(headers=gate, cookies=[ck + "=xyz; Path=/"]), ck
+    # ungated: a bare ALB cookie must NOT attribute aws-waf
+    assert "aws-waf" not in _names(headers={"server": "nginx"},
+                                   cookies=["AWSALB=xyz; Path=/"])

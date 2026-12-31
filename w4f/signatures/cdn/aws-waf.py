@@ -12,7 +12,10 @@ VENDOR = {'name': 'aws-waf',
              'x-blocked-by-waf': 'awsmanagedrules|blocked_by_custom_response',
              '_status': '403',
              'x-cache': '^error from cloudfront$'},
- 'cookies': ['^aws\\.?alb='],
+ # AWS ALB stickiness cookies are UPPERCASE (AWSALB, AWSALBCORS, AWSALBAPP):
+ # case-insensitive, and no trailing '=' so the CORS/APP variants match too.
+ # Load-bearing only alongside the WAF/CloudFront `requires` gate below.
+ 'cookies': ['(?i)^aws\\.?alb'],
  'requires': [[{'kind': 'header', 'name': '_status', 're': '403'},
                {'kind': 'header', 'name': 'x-cache', 're': 'error from cloudfront'}],
               {'kind': 'header', 'name': 'x-amz-id'},
