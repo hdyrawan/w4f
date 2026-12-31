@@ -310,3 +310,42 @@ def test_sanitize_text_strips_bidi_and_zero_width():
     out = sanitize_text("GoodCA\u202e moc.liveE\u200b\ufeff\u2066x\u2069")
     assert not any(c in out for c in "\u202e\u200b\ufeff\u2066\u2069")
     assert "GoodCA" in out and "moc.liveE" in out  # visible text preserved
+
+
+def test_parse_http_response_tolerates_bare_lf():
+    # RFC 7230 §3.5: a robust parser accepts bare-LF line endings. A WAF/CDN host
+    # that emits "\n\n" instead of "\r\n\r\n" must still yield its headers,
+    # cookies and title — otherwise it silently fingerprints as "unknown edge"
+    # (trap #6, "whole fleet looks unprotected"). Bare-LF must parse identically
+    # to CRLF.
+    from w4f.scanner import parse_http_response
+    body = b"<title>Access Denied</title>"
+    head_lf = b"HTTP/1.1 403 Forbidden\nServer: nginx\nSet-Cookie: incap_ses=1\n\n"
+    head_crlf = b"HTTP/1.1 403 Forbidden\r\nServer: nginx\r\nSet-Cookie: incap_ses=1\r\n\r\n"
+    lf, crlf = parse_http_response(head_lf + body), parse_http_response(head_crlf + body)
+    assert lf["headers"].get("server") == "nginx"
+    assert lf["set-cookie-list"] == ["incap_ses=1"]
+    assert lf["title"] == "Access Denied"
+    assert (lf["headers"], lf["set-cookie-list"], lf["title"], lf["status"]) == \
+           (crlf["headers"], crlf["set-cookie-list"], crlf["title"], crlf["status"])
+
+
+def test_parse_http_response_skips_empty_header_name():
+    # a ":"-only or ":value" header line has no name; it must not land under a ""
+    # key in the headers dict (which would leak into --json).
+    from w4f.scanner import parse_http_response
+    p = parse_http_response(b"HTTP/1.1 200 OK\r\n: emptyname\r\nServer: x\r\n\r\n")
+    assert "" not in p["headers"]
+    assert p["headers"].get("server") == "x"
+
+
+def test_valid_ips_early_caps_hostile_hint_list():
+    # a hostile HTTPS-RR ipv4hint listing thousands of addresses must not drive an
+    # O(n²) dedupe — the 8-cap stops the loop early.
+    import time
+    from w4f.scanner import _valid_ips
+    big = ["1.2.3.%d" % i for i in range(256)] * 50   # 12800 values
+    start = time.perf_counter()
+    out = _valid_ips(big, 4)
+    assert len(out) == 8
+    assert (time.perf_counter() - start) < 0.05

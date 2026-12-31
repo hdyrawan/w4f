@@ -226,6 +226,8 @@ def _valid_ips(values, version: int) -> list[str]:
     compare against netblocks later."""
     out: list[str] = []
     for v in values:
+        if len(out) >= 8:                   # 8-cap: stop early, don't O(n²) over a
+            break                           # hostile RR that lists thousands of hints
         v = v.strip()
         try:
             if ipaddress.ip_address(v).version == version and v not in out:
@@ -488,6 +490,11 @@ def _cert_names(cert: dict) -> list[str]:
     san = cert.get("san")
     names = san if isinstance(san, list) else [s for s in str(san or "").replace(" ", "").split(",") if s]
     if not names:
+        # RFC 6125 says ignore the CN whenever a SAN is present; we only reach
+        # the CN fallback when there is NO usable DNS SAN (a SAN-less legacy cert,
+        # or an IP/email-only-SAN cert), so a modern cert with real DNS SANs never
+        # falls through here. Erring to the CN there yields a correct match or a
+        # correct cert_mismatch — it never masks a real exposure.
         m = re.search(r"(?:^|,)\s*(?:cn|commonname)\s*=\s*([^,]+)", str(cert.get("subject", "")), re.I)
         if m:
             names = [m.group(1).strip()]
@@ -1236,8 +1243,18 @@ def parse_http_response(data: bytes) -> dict:
     Pure function — no I/O — so it is directly unit-testable. Returns:
     {status, headers, set-cookie-list, head_text, body_text, title}
     """
-    head, _, body = data.partition(b"\r\n\r\n")
-    lines = head.decode("latin-1", "replace").split("\r\n")
+    head, sep, body = data.partition(b"\r\n\r\n")
+    if not sep:
+        # RFC 7230 §3.5: a robust parser accepts bare-LF line endings. Some
+        # appliances, embedded WAFs and misconfigured origins terminate with
+        # "\n\n" not "\r\n\r\n"; without this fallback the whole response is
+        # swallowed into `head` with no line split, so EVERY header, cookie and
+        # title is lost and a WAF/CDN-fronted host fingerprints as "unknown edge"
+        # — a silent false-negative (the trap #6 "whole fleet looks unprotected"
+        # class), never a false-positive.
+        head, sep, body = data.partition(b"\n\n")
+    # split on LF and strip a trailing CR, so CRLF and bare-LF parse identically
+    lines = [ln.rstrip("\r") for ln in head.decode("latin-1", "replace").split("\n")]
     status = sanitize_text(lines[0]) if lines else ""
     headers: dict[str, str] = {}
     set_cookie_list: list[str] = []
@@ -1245,6 +1262,8 @@ def parse_http_response(data: bytes) -> dict:
         if ":" in line:
             k, v = line.split(":", 1)
             k, v = sanitize_text(k.strip().lower()), sanitize_text(v.strip())
+            if not k:                       # a ":"-only or ":value" line has no name
+                continue
             if k == "set-cookie":
                 set_cookie_list.append(v)
             else:
