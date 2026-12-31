@@ -7,6 +7,12 @@ publish — see AGENTS.md).
 
 ## [Unreleased]
 
+### Fixed
+- `--target-json`: a `null` or non-string `subdomain`/`host`/`name` value in a
+  subdomain-enumeration export is now skipped instead of being coerced to a
+  scanned host (a `null` field previously became the host `none`, and a numeric
+  value became its digits). Valid entries alongside the bad ones are unaffected.
+
 ### Added (tooling/docs, unreleased)
 - `scripts/validate.py`: an offline attribution cross-check for a w4f `--json`
   scan — buckets edge attributions into strong-backed / WEAK-ONLY (spoofable

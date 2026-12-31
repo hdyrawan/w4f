@@ -57,6 +57,21 @@ class TestTargetJson:
                                  {"subdomain": "c.example.com"}]))
         assert _load_targets_from_json(str(p)) == ["a.example.com", "b.example.com", "c.example.com"]
 
+    def test_null_and_nonstring_subdomains_are_skipped(self, tmp_path):
+        # a third-party enumeration export may carry a null or numeric subdomain;
+        # it must be skipped, never coerced to a scanned host named "none"/"123".
+        p = tmp_path / "nulls.json"
+        p.write_text(json.dumps([{"subdomain": None, "ip": "1.2.3.4"},
+                                 {"subdomain": 123},
+                                 {"subdomain": "a.example.com"},
+                                 42, None, "b.example.com"]))
+        assert _load_targets_from_json(str(p)) == ["a.example.com", "b.example.com"]
+
+    def test_nested_and_null_in_subdomains_list(self, tmp_path):
+        p = tmp_path / "nested.json"
+        p.write_text(json.dumps({"subdomains": ["ok.example.com", {"x": 1}, None, 99]}))
+        assert _load_targets_from_json(str(p)) == ["ok.example.com"]
+
     def test_missing_file(self, tmp_path):
         import pytest
         with pytest.raises(FileNotFoundError):

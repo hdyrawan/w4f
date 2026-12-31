@@ -153,7 +153,11 @@ def _load_targets_from_json(path: str) -> list[str]:
                 sub = item
             else:
                 continue
-            sub = str(sub).strip()
+            # a null / numeric / nested subdomain value is skipped, never coerced
+            # to a scanned host (a `null` field must not become the host "none")
+            if not isinstance(sub, str):
+                continue
+            sub = sub.strip()
             if sub:
                 hosts.append(sub)
     return list(dict.fromkeys(h.lower() for h in hosts if h))
