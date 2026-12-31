@@ -10,20 +10,23 @@ publish — see AGENTS.md).
 ### Added
 - **OCI WAF detection hardened.** The `zenedge` signature (the engine behind
   Oracle Cloud Infrastructure WAF) now also matches the documented
-  `X-Cdn: Served-By-Zenedge` value and the distinctive `Zen-Host` header, not
-  only `X-Zen-Fury`. Oracle ships a support note on stripping these headers, so
-  matching more than one gives defense in depth when an operator removes a
-  subset. `X-Cdn` is a generic header name, so it is gated on its value (a
-  collision test guards against mislabelling other CDNs' `X-Cdn`).
+  `X-Cdn: Served-By-Zenedge` response value, not only `X-Zen-Fury` — defense in
+  depth if an operator strips one (Oracle ships a support note on removing these
+  headers). `X-Cdn` is a generic header name shared with other CDNs, so it is
+  gated on its distinctive value (a collision test guards against mislabelling
+  another CDN's `X-Cdn`). The third documented header, `Zen-Host: ZENEDGE`, is
+  deliberately NOT matched: Oracle adds it to the request forwarded to the
+  origin, not the client response, so it never appears in anything w4f observes.
 
 ### Changed
 - **`--workers` default raised from 8 to 20** for faster fleet sweeps. Thread
   creation is lazy, so a higher cap costs nothing on a small scan (a 3-host run
   still spawns 3 threads) while roughly 2.5×-ing throughput on a large one. This
   changes no evidence or attribution: each host still receives exactly one TLS
-  handshake and one GET, so the extra concurrency is not per-target load — the
-  per-domain `--delay` backoff remains the politeness guard. Lower `--workers`
-  for a large single-domain sweep; raise it for a diverse fleet.
+  handshake and one GET, so the extra concurrency is not per-target load. The
+  default is still unpaced (`--delay 0`); for a large single-domain sweep lower
+  `--workers` or set `--delay` to pace per domain, and raise `--workers` for a
+  diverse fleet.
 
 ## [0.28.0] — 2026-12-31
 

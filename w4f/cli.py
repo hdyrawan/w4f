@@ -355,9 +355,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--workers", type=int, default=20,
                     help="parallel host count (default 20). Each host still gets "
                          "exactly one handshake + one GET, so concurrency is not "
-                         "per-target load; the per-domain --delay backoff is the "
-                         "politeness guard. Lower it for a large single-domain "
-                         "sweep; raise it for a diverse fleet")
+                         "per-target load. For a large single-domain sweep lower "
+                         "this or set --delay to pace per domain; raise it for a "
+                         "diverse fleet")
     ap.add_argument("--delay", type=float, default=0.0,
                     help="seconds to sleep between submissions (default 0 = no "
                          "pacing); on a 429/503 the per-domain delay doubles up "

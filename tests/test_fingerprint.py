@@ -283,11 +283,6 @@ class TestNegatives:
         r = _result(headers={"x-cdn": "Served-By-Zenedge"})
         assert "zenedge" in [m["vendor"] for m in fingerprint(r)]
 
-    def test_zenedge_oci_waf_zen_host(self):
-        # `Zen-Host` is a distinctive header name only OCI WAF sets (presence).
-        r = _result(headers={"zen-host": "edgenode-7"})
-        assert "zenedge" in [m["vendor"] for m in fingerprint(r)]
-
     def test_generic_x_cdn_is_not_zenedge(self):
         # collision test: a non-Zenedge CDN setting a generic X-Cdn value must
         # NOT be mislabelled zenedge — only the Served-By-Zenedge value fires.
