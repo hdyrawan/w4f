@@ -291,6 +291,8 @@ def fmt_block(r: dict) -> str:
             lines.append(_row("!cert", _wrap(f"EXPIRES in {_d}d  {_span}", _YELLOW)))
         else:
             lines.append(_row("  valid", _span))
+    if r.get("cert_weak"):
+        lines.append(_row("!cert", _wrap("WEAK CRYPTO: " + "; ".join(r["cert_weak"]), _CRIT)))
     if cert.get("spki_sha256"):
         lines.append(_row("  spki", cert.get("spki_sha256")))
     if r.get("ws"):
@@ -438,6 +440,12 @@ def _flag_tokens(r: dict) -> list[tuple[str, str]]:
         out.append(("CERT-EXPIRED", _CRIT))
     elif _ch == "expiring":
         out.append(("CERT-EXPIRING", _YELLOW))
+    _cw = r.get("cert_weak")
+    if _cw is None and (tls.get("cert") or r.get("cert")):
+        from w4f import exposure as _EXP
+        _cw = _EXP.cert_weak_crypto(tls.get("cert") or r.get("cert") or {})
+    if _cw:
+        out.append(("CERT-WEAK", _CRIT))
     if _attribution(r).get("header_mismatch"):
         out.append(("CDN-UNVERIFIED", _YELLOW))
     exp = (r.get("exposure") or {}).get("exposure")
@@ -1114,6 +1122,8 @@ def _fmt_md_block(r: dict) -> str:
             lines.append(f"- **Valid**: ⚠️ **expires in {_d}d** — {_span}")
         else:
             lines.append(f"- **Valid**: {_span}")
+    if r.get("cert_weak"):
+        lines.append(f"- **Weak crypto**: ⚠️ {_md('; '.join(r['cert_weak']))}")
     if cert.get("spki_sha256"):
         lines.append(f"- **SPKI SHA-256** (pin value): {cert.get('spki_sha256')}")
     if cert.get("signature"):
@@ -1184,6 +1194,8 @@ CSV_HEADER = [
     "origin_candidates",
     # appended (0.26.0) — passive TLS-hygiene read: expired / expiring / ok
     "cert_health",
+    # appended (0.27.0) — weak-crypto findings (deprecated sig / undersized key)
+    "cert_weak",
 ]
 
 
@@ -1237,6 +1249,7 @@ def csv_doc(results: list[dict]) -> str:
             bool((r.get("exposure") or {}).get("inconsistent")),
             len((r.get("exposure") or {}).get("origin_candidates") or []),
             r.get("cert_health", ""),
+            "; ".join(r.get("cert_weak") or []),
         ]])
     return buf.getvalue()
 
@@ -1451,6 +1464,22 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
                     "region": {"startLine": 1}}}],
                 "properties": props,
             })
+        if r.get("cert_weak"):
+            _rule("w4f/cert-weak-crypto", "cert-weak-crypto",
+                  "the presented TLS certificate uses deprecated or undersized "
+                  "cryptography (SHA-1/MD5 signature, or an RSA/DSA key under "
+                  "2048 bits) — weak against forgery and below current baselines",
+                  "warning")
+            sarif_results.append({
+                "ruleId": "w4f/cert-weak-crypto",
+                "level": "warning",
+                "message": {"text": f"{host}: weak certificate crypto — "
+                                    + "; ".join(r["cert_weak"])},
+                "locations": [{"physicalLocation": {
+                    "artifactLocation": {"uri": _sarif_uri(host, r.get("port"))},
+                    "region": {"startLine": 1}}}],
+                "properties": props,
+            })
         _cands = _exp.get("origin_candidates") or []
         if _cands:
             _rule("w4f/origin-candidate", "origin-candidate",
@@ -1652,6 +1681,10 @@ def html_doc(results: list[dict], elapsed: float | None = None,
                    if (r.get("cert_health")
                        or _EXP.cert_health((r.get("tls") or {}).get("cert")
                                            or r.get("cert") or {})) in ("expired", "expiring"))
+    cert_weak_n = sum(1 for r in results
+                      if (r.get("cert_weak")
+                          or _EXP.cert_weak_crypto((r.get("tls") or {}).get("cert")
+                                                   or r.get("cert") or {})))
     origin_c = sum(len((r.get("exposure") or {}).get("origin_candidates") or []) for r in results)
     hdr_unver = sum(1 for r in results
                     if (r.get("attribution") or {}).get("header_mismatch"))
@@ -1666,6 +1699,7 @@ def html_doc(results: list[dict], elapsed: float | None = None,
         card("inconsistent", inconsistent, "warn" if inconsistent else ""),
         card("cert mismatch", mismatch, "crit" if mismatch else ""),
         card("cert expiry", cert_bad, "crit" if cert_bad else ""),
+        card("weak crypto", cert_weak_n, "crit" if cert_weak_n else ""),
         card("origin leads", origin_c, "crit" if origin_c else ""),
         card("cdn unverified", hdr_unver, "warn" if hdr_unver else ""),
         card("errors", errors, "warn" if errors else ""),
@@ -1718,7 +1752,7 @@ def _risk_sort_key(r: dict):
         score = 0
     elif (exp.get("inconsistent") or r.get("block") or r.get("interception")
           or _attribution(r).get("header_mismatch")
-          or r.get("cert_health") == "expired"):
+          or r.get("cert_health") == "expired" or r.get("cert_weak")):
         score = 1
     elif r.get("error") or (r.get("tls") or {}).get("mtls"):
         score = 2
@@ -1746,6 +1780,11 @@ def _finding_tags(r: dict) -> str:
         out.append('<span class="tag crit">CERT-EXPIRED</span>')
     elif _ch == "expiring":
         out.append('<span class="tag warn">CERT-EXPIRING</span>')
+    _cw = r.get("cert_weak")
+    if _cw is None:
+        _cw = _EXP.cert_weak_crypto((r.get("tls") or {}).get("cert") or r.get("cert") or {})
+    if _cw:
+        out.append('<span class="tag crit">CERT-WEAK</span>')
     if (r.get("tls") or {}).get("mtls"):
         out.append('<span class="tag">mTLS</span>')
     if r.get("block"):

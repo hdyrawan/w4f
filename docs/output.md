@@ -118,6 +118,19 @@ column, `--md` and `--csv`.
 "cert_health": "expired"
 ```
 
+`cert_weak` is the sibling finding: a list of weak-cryptography reasons, set
+only when the certificate uses a deprecated signature hash (SHA-1, MD5/MD4/MD2)
+or an undersized key (RSA/DSA below 2048 bits, EC below 256 — NIST SP 800-131A /
+CA-Browser Forum baselines). Matching is conservative: SHA-256/384/512 never
+collide with the SHA-1 token, EdDSA keys are never judged on size, and an
+unnamed signature OID or an unknown key type is left unflagged. Like
+`cert_health` it is a passive hygiene observation, orthogonal to attribution and
+exposure; an affected host raises a `w4f/cert-weak-crypto` SARIF finding.
+
+```json
+"cert_weak": ["deprecated signature (SHA1)", "undersized RSA key (1024-bit)"]
+```
+
 ## Errors
 
 `error` is a readable message and `error_class` is a stable value for scripts.

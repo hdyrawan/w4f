@@ -447,3 +447,47 @@ def test_cert_health_degenerate_dates_fall_back_to_floor():
     assert EXP.cert_health(zero) == "ok"           # 20d > 14d floor
     # expired is decided before the lifetime math even with degenerate dates
     assert EXP.cert_health({**rev, "days_remaining": -3}) == "expired"
+
+
+# --- cert_weak_crypto: weak-crypto hygiene (v0.27.0) ------------------------
+
+def test_cert_weak_crypto_flags_deprecated_sig_and_small_key():
+    assert EXP.cert_weak_crypto(
+        {"signature": "sha1WithRSAEncryption", "key_type": "RSA", "key_size": 1024}) == [
+        "deprecated signature (SHA1)", "undersized RSA key (1024-bit)"]
+    assert EXP.cert_weak_crypto(
+        {"signature": "md5WithRSAEncryption", "key_type": "RSA", "key_size": 2048}) == [
+        "deprecated signature (MD5)"]
+    assert EXP.cert_weak_crypto(
+        {"signature": "ecdsa-with-SHA256", "key_type": "EC", "key_size": 224}) == [
+        "undersized EC key (224-bit)"]
+
+
+def test_cert_weak_crypto_sound_certs_are_clean():
+    # SHA-256/384 must never match the sha1 token; modern keys are sound.
+    assert EXP.cert_weak_crypto(
+        {"signature": "sha256WithRSAEncryption", "key_type": "RSA", "key_size": 2048}) == []
+    assert EXP.cert_weak_crypto(
+        {"signature": "ecdsa-with-SHA384", "key_type": "EC", "key_size": 256}) == []
+    # Ed25519 reports key_size 0 but is strong — never flagged on size.
+    assert EXP.cert_weak_crypto(
+        {"signature": "ed25519", "key_type": "Ed25519", "key_size": 0}) == []
+
+
+def test_cert_weak_crypto_conservative_on_unknowns():
+    # unknown key type, an unnamed dotted-OID signature, and an empty cert must
+    # never produce a false accusation.
+    assert EXP.cert_weak_crypto(
+        {"signature": "sha256WithRSAEncryption", "key_type": "GOST", "key_size": 512}) == []
+    assert EXP.cert_weak_crypto(
+        {"signature": "1.2.840.113549.1.1.5", "key_type": "RSA", "key_size": 2048}) == []
+    assert EXP.cert_weak_crypto({}) == []
+
+
+def test_cert_weak_crypto_orthogonal_to_verdict():
+    h = _host(headers=CF_HDRS, ips=[CF_IP])
+    h["tls"]["cert"] = {"signature": "sha1WithRSAEncryption", "key_type": "RSA", "key_size": 1024}
+    h["verdict"] = fingerprint(h)
+    assert attribute(h).get("vendor") == "cloudflare"
+    assert EXP.assess(h)["exposure"] == EXP.PROTECTED
+    assert EXP.cert_weak_crypto(h["tls"]["cert"])

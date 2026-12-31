@@ -94,6 +94,49 @@ def cert_health(cert: dict, soon_days: int = CERT_SOON_DAYS,
         return "expiring"
     return "ok"
 
+
+# Minimum acceptable key sizes (NIST SP 800-131A / CA-Browser Forum Baseline
+# Requirements). EdDSA keys (Ed25519/Ed448) report key_size 0 but are strong —
+# never judged by bits. An unknown key_type (no floor here) is not flagged.
+_MIN_KEY_BITS = {"RSA": 2048, "DSA": 2048, "EC": 256, "EllipticCurve": 256}
+_STRONG_KEYLESS = {"Ed25519", "Ed448"}
+# Deprecated / broken signature-hash tokens (lower-cased substring match on the
+# signature-algorithm name). SHA-1 has practical collisions; MD2/4/5 are broken.
+_WEAK_SIG_HASHES = ("md2", "md4", "md5", "sha1")
+
+
+def cert_weak_crypto(cert: dict) -> list[str]:
+    """Passive weak-cryptography read of a parsed certificate: a deprecated
+    signature hash (SHA-1, MD5) or an undersized public key (RSA/DSA < 2048,
+    EC < 256). Returns a list of short reason strings, empty when the cert is
+    cryptographically sound.
+
+    Same TLS-hygiene dimension as :func:`cert_health` and just as orthogonal to
+    edge attribution and the exposure verdict — weak crypto neither names an
+    edge nor exposes an origin. It reads only the ``signature``/``key_type``/
+    ``key_size`` already parsed from the single handshake and sends nothing.
+    SHA-1 matching is substring-based on the algorithm NAME ("sha256" never
+    contains "sha1"); an unnamed/dotted OID or an unknown key type is left
+    unflagged (conservative — never a false accusation).
+    """
+    cert = cert or {}
+    reasons: list[str] = []
+    sig = str(cert.get("signature") or "").lower()
+    for _h in _WEAK_SIG_HASHES:
+        if _h in sig:
+            reasons.append(f"deprecated signature ({_h.upper()})")
+            break
+    kt = str(cert.get("key_type") or "")
+    if kt not in _STRONG_KEYLESS:
+        floor = _MIN_KEY_BITS.get(kt)
+        try:                                     # a hand-crafted result may
+            ks = int(cert.get("key_size") or 0)  # carry a non-int key_size;
+        except (TypeError, ValueError):          # never raise at render time
+            ks = 0
+        if floor and 0 < ks < floor:
+            reasons.append(f"undersized {kt} key ({ks}-bit)")
+    return reasons
+
 # Reverse-DNS suffixes that mark an address as a raw compute/hosting origin
 # rather than a CDN/WAF edge. Hostname-free, vendor-infrastructure only.
 _ORIGIN_PTR = (

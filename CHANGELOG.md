@@ -16,6 +16,28 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.27.0] — 2026-12-31
+
+### Added
+- **Passive weak-cryptography observation (`cert_weak`).** The sibling of
+  `cert_health`: w4f already parsed each certificate's signature algorithm and
+  public-key size from its single handshake; it now surfaces a **deprecated
+  signature hash** (SHA-1, MD5/MD4/MD2) or an **undersized key** (RSA/DSA below
+  2048 bits, EC below 256 — NIST SP 800-131A / CA-Browser Forum baselines) as a
+  first-class finding. `cert_weak` is a list of short reasons (e.g.
+  `["deprecated signature (SHA1)", "undersized RSA key (1024-bit)"]`), set only
+  when the cert is not sound. Surfaced in the console block, the summary-table
+  NOTES column (`CERT-WEAK`), `--md`, a new trailing `--csv` column, the HTML
+  report (tag + summary card + risk sort), and `--sarif`
+  (`w4f/cert-weak-crypto`, warning). Matching is conservative — SHA-256/384/512
+  never collide with the SHA-1 token, EdDSA keys (reported as 0-bit) are never
+  flagged, and an unnamed/dotted-OID signature or an unknown key type is left
+  unflagged rather than risk a false accusation. Like `cert_health` it is a pure
+  **observation** about the host's own TLS hygiene, strictly orthogonal to edge
+  attribution and the exposure verdict; it reads only cert fields already parsed
+  from the one handshake and sends nothing. The `--csv` column is appended at
+  the end, so every existing column index is unchanged.
+
 ## [0.26.0] — 2026-12-31
 
 ### Added

@@ -11,7 +11,8 @@ import ssl
 from datetime import datetime, timezone
 
 from w4f.attribution import attribute
-from w4f.exposure import assess as _exposure_assess, cert_health as _cert_health
+from w4f.exposure import (assess as _exposure_assess, cert_health as _cert_health,
+                          cert_weak_crypto as _cert_weak_crypto)
 
 log = logging.getLogger(__name__)
 
@@ -1403,6 +1404,9 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
             _ch = _cert_health(cert)
             if _ch:
                 result["cert_health"] = _ch
+            _cw = _cert_weak_crypto(cert)
+            if _cw:
+                result["cert_weak"] = _cw
             # does the presented cert actually cover the scanned host? A miss is
             # a real finding: a default/fallback backend, a misconfigured edge,
             # or an origin's own cert leaking. Only set when decidable.
