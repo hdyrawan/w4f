@@ -23,6 +23,25 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
 > EDGE_UNVERIFIED → PROTECTED, and NO host moves to a *less*-exposed state than it
 > truly warrants. They are separable commits — defer or drop to ship the rest.
 
+### Added
+- **SonicWall remote-access edge (`sonicwall`).** SMA/SRA appliances and the
+  SonicOS firewall SSL-VPN "Virtual Office" portal are the target's own on-prem
+  gateway (same class as `netscaler`) and advertise the brand in their HTTP
+  Server banner (`SonicWALL SSL-VPN Web Server` / `SonicWALL`). Header-class
+  rule, weak weight, zero collision risk — the `sonicwall` token appears in no
+  other vendor banner or generic marker, so it can only false-*negative* (a
+  hardened appliance stripping the banner → "unknown edge"), never mislabel a
+  host. Basis is documentary (the appliance's own `SERVER_SOFTWARE`, from
+  Rapid7's CVE-2021-20038 teardown, + historical Shodan/WhatWeb corroboration);
+  confirm the current-firmware on-wire banner against a live host before the
+  release tag. Evaluated alongside WatchGuard Firebox and WebKnight (AQTRONIX
+  IIS WAF) — both REJECTED: WatchGuard documents no distinctive non-generic
+  marker (self-signed cert with admin-set CN; fully customizable portal), and
+  WebKnight's only passive signal is generic `Microsoft-IIS` (already the `iis`
+  origin) while its distinctive `Server: WebKnight/` + status `999` rest solely
+  on other tools' detection logic (fails the primary-source gate; `999` also
+  collides with generic bot-blocks).
+
 ### Security
 - **CNAME/PTR were not sanitized at ingest — control/ANSI bytes could reach the
   terminal.** Every other remote-controlled field (headers, cookies, cert names,

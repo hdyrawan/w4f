@@ -12,7 +12,7 @@ By default it is passive: DNS lookups, a TLS handshake, and an ordinary GET —
 the same traffic a browser sends, so it is safe to run against production and
 other systems you are authorised to look at but not to probe. It compares what
 comes back (IP ranges, certificate, CNAME, PTR, DNS HTTPS/SVCB records, headers,
-cookies) with signatures for 159 products. When the evidence is thin or contradictory it
+cookies) with signatures for 160 products. When the evidence is thin or contradictory it
 reports `UNKNOWN` or `AMBIGUOUS` instead of picking a name.
 
 **Why another one?** Most edge/WAF detectors stop at a name. w4f adds what

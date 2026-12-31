@@ -307,6 +307,28 @@ class TestNegatives:
         r = _result(headers={"server": "Squarespace"})
         assert "squarespace" in [m["vendor"] for m in fingerprint(r)]
 
+    def test_sonicwall_sslvpn_server_banner(self):
+        # SMA/SRA appliance advertises its brand in the Server banner
+        # (SERVER_SOFTWARE="SonicWALL SSL-VPN Web Server", Rapid7 CVE-2021-20038).
+        r = _result(headers={"server": "SonicWALL SSL-VPN Web Server"})
+        assert "sonicwall" in [m["vendor"] for m in fingerprint(r)]
+
+    def test_sonicwall_sonicos_firewall_banner(self):
+        # older SonicOS firewall SSL-VPN portal answers with bare `Server: SonicWALL`
+        r = _result(headers={"server": "SonicWALL"})
+        assert "sonicwall" in [m["vendor"] for m in fingerprint(r)]
+
+    def test_non_sonicwall_server_is_not_sonicwall(self):
+        # negative: an ordinary server banner must not be labelled sonicwall
+        r = _result(headers={"server": "nginx"})
+        assert "sonicwall" not in [m["vendor"] for m in fingerprint(r)]
+
+    def test_iis_origin_is_not_sonicwall(self):
+        # collision test: a generic IIS origin (the class WebKnight hides behind)
+        # must NOT be mislabelled sonicwall — only the brand token fires.
+        r = _result(headers={"server": "Microsoft-IIS/10.0"})
+        assert "sonicwall" not in [m["vendor"] for m in fingerprint(r)]
+
     def test_zenedge_oci_waf_x_cdn_value(self):
         # OCI WAF (Zenedge engine) injects `X-Cdn: Served-By-Zenedge`. X-Cdn is
         # a generic header name, so the match is gated on the distinctive VALUE.
