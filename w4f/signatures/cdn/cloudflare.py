@@ -13,7 +13,7 @@ VENDOR = {'name': 'cloudflare',
              'cf-mitigated': 'challenge|blocked'},
  'cookies': ['^__cfduid=', '^__cf_bm=', '^_cfuvid=', '^cf_chl_', '^cf_turnstile_'],
  'cert': 'cloudflare',
- 'cname': r'(?:^|\.)cloudflare\.(?:net|com)(?:\s|$)',
+ 'cname': r'(?:^|\.)cloudflare(?:-ech)?\.(?:net|com)(?:\s|$)',
  'ptr': 'cloudflare',
  'nets': [
   '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '104.16.0.0/13',

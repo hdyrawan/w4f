@@ -16,6 +16,24 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.17.0] — 2026-12-31
+
+### Changed
+- **HTTPS-RR evidence now feeds attribution** (v0.16.0 added it as an
+  observation; this completes the arc). Two authoritative, host-published
+  signals from the HTTPS (type 65) record:
+  - the ECH **public_name** is matched as a cname-class signal — a
+    boundary-anchored `cloudflare-ech.com` rule attributes the Cloudflare ECH
+    edge (lookalike-safe: a trailing-labelled `cloudflare-ech.com.evil.com`
+    does not match);
+  - **ipv4hint/ipv6hint** are matched against vendor netblocks as a FALLBACK
+    only — fired when the A/AAAA records are in no vendor range, catching an
+    edge that serves h3 from the vendor's own IPs while the A record points
+    elsewhere. Hint IPs are kept out of the `public_ips` set, so the
+    ranges_contradict calibration still judges the real serving addresses.
+  Validated regression-free on a 50-host live differential (0 state/vendor
+  changes; one host gained a redundant cname category). Benchmark unchanged.
+
 ## [0.16.0] — 2026-12-31
 
 ### Added

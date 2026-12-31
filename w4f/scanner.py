@@ -777,11 +777,29 @@ def fingerprint(result: dict) -> list[dict]:
         str(cert.get("subject", "")), str(cert.get("subject_org", "")),
     ]).lower()
     cnames = " ".join(c.rstrip(".") for c in result.get("cname", [])).lower()
+    # The ECH public_name (HTTPS RR, RFC 9460) is a vendor-owned delegation
+    # hostname just like a CNAME (e.g. cloudflare-ech.com names the ECH edge),
+    # so fold it into the cname match text — a cname rule can then claim it.
+    _https = result.get("https") or {}
+    _ech_pn = (_https.get("ech_public_name") or "").strip().rstrip(".").lower()
+    if _ech_pn:
+        cnames = (cnames + " " + _ech_pn).strip()
     ptrs = " ".join(result.get("ptr", [])).lower()
     ips = []
     for ip in result.get("ips", []):
         try:
             ips.append((ip, ipaddress.ip_address(ip)))
+        except ValueError:
+            pass
+    # HTTPS-RR ipv4hint/ipv6hint: authoritative, host-published edge IPs. Used
+    # ONLY as a netblock fallback (below) when the A/AAAA records are not in a
+    # vendor range — catches an edge that serves h3 from the vendor's own IPs
+    # while the A record points elsewhere. Kept OUT of `ips`/`public_ips` so the
+    # ranges_contradict calibration still judges the real serving addresses.
+    hint_ips = []
+    for ip in (_https.get("ipv4hint") or []) + (_https.get("ipv6hint") or []):
+        try:
+            hint_ips.append((ip, ipaddress.ip_address(ip)))
         except ValueError:
             pass
     # Globally routable addresses only — the range check can judge a vendor's
@@ -852,6 +870,21 @@ def fingerprint(result: dict) -> list[dict]:
                     items.append({"category": "netblock", "detail": f"{ip} in {net}"})
                     cats.add("netblock")
                     in_vendor_range = True
+                    break
+        # Fallback: a published HTTPS-RR hint in a vendor range, only when the
+        # real A/AAAA records matched none. Authoritative host-published data,
+        # so it carries the netblock category and marks the host in-range.
+        if "netblock" not in cats and hint_ips:
+            for net in vendor_nets(name):
+                for ip, addr in hint_ips:
+                    if addr in net:
+                        evidence.append(f"netblock (https-hint): {ip} in {net}")
+                        items.append({"category": "netblock",
+                                      "detail": f"{ip} in {net} (https-hint)"})
+                        cats.add("netblock")
+                        in_vendor_range = True
+                        break
+                if in_vendor_range:
                     break
         if evidence and _required_signals_ok(rules, headers, set_cookies,
                                              cert_text, cnames, ptrs,

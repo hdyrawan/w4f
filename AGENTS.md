@@ -319,6 +319,10 @@ new output paths going through these.
     cannot catch this class of error — only a sweep against real traffic can,
     so validate an attribution/calibration change against a live diverse sweep
     (results stay OUT of this repo) before trusting it.
+    (v0.17.0) HTTPS-RR ipv4hint/ipv6hint feed a netblock FALLBACK (fired only
+    when the real A/AAAA records are in no vendor range), but the hint IPs are
+    deliberately kept OUT of `public_ips` — the ranges_contradict calibration
+    must keep judging the REAL serving addresses, not the published hints.
 11. **A bot-management vendor is an ADD-ON, not a rival to the CDN edge.**
     `role_of()` maps every `deployment: cloud` vendor to the `edge` role, so a
     bot-manager (datadome, perimeterx, kasada, …) competes for "the edge" with
