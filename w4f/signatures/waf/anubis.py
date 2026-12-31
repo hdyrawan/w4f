@@ -23,8 +23,10 @@ returns a refusal status; the cookie is the status-independent passive signal.
 
 Written from scratch from the Anubis source (anubis.go cookie/path constants,
 web/index.templ asset paths) and a live v1.29.1 deny page, verified 2026-12-31.
-No netblock/PTR claim, so the signature is validated by the offline regex tests
-below; confirm passive firing against a live Anubis host before leaning on it.
+No netblock/PTR claim. Live-validated 2026-12-31: a passive scan of the vendor's
+own demo attributes `anubis` via the `techaro.lol-anubis` cookie (set on the
+response), so the cookie fires passively as intended; offline regex tests below
+cover both the cookie and the block markers.
 """
 
 VENDOR = {'name': 'anubis', 'deployment': 'on-prem',
