@@ -5,7 +5,7 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
-## [Unreleased]
+## [0.32.1] — 2026-12-31
 
 ### Changed
 - **Richer passive HTTP/2 fingerprint (`result.tls.http2`).** The h2 preface
