@@ -47,6 +47,9 @@ CERT_SOON_DAYS = 14
 CERT_SOON_RATIO = 0.2
 
 
+INF = float("inf")
+
+
 def _cert_lifetime_days(cert: dict) -> float | None:
     """Total validity span (not_after - not_before) in days, or None if the
     cert did not carry both parseable timestamps."""
@@ -83,6 +86,12 @@ def cert_health(cert: dict, soon_days: int = CERT_SOON_DAYS,
     cert = cert or {}
     days = cert.get("days_remaining")
     if days is None:
+        return None
+    try:                                      # a hand-crafted or cross-version
+        days = float(days)                    # result may carry a non-numeric
+    except (TypeError, ValueError):           # days_remaining; never raise at
+        return None                           # render time (as cert_weak_crypto
+    if days != days or days in (INF, -INF):   # guards key_size). NaN/Inf -> unknown.
         return None
     if days < 0:
         return "expired"

@@ -385,6 +385,21 @@ def test_cert_health_none_without_expiry():
     assert EXP.cert_health({"subject": "CN=x"}) is None
 
 
+def test_cert_health_never_raises_on_non_numeric_days():
+    # report.py recomputes cert_health from a reloaded/cross-version cert dict;
+    # a non-numeric days_remaining must yield "unknown" (None), never raise at
+    # render time -- the same contract cert_weak_crypto upholds for key_size.
+    # A numeric STRING is still coerced ("45" -> 45.0 -> a real verdict).
+    assert EXP.cert_health({"days_remaining": "45"}) == "ok"
+    assert EXP.cert_health({"days_remaining": "-3"}) == "expired"
+    for bad in ("abc", "", "45 days", [], {}, object()):
+        assert EXP.cert_health({"days_remaining": bad}) is None
+    # NaN / Inf are not a real remaining-lifetime -> unknown, not a false "ok"
+    assert EXP.cert_health({"days_remaining": float("nan")}) is None
+    assert EXP.cert_health({"days_remaining": float("inf")}) is None
+    assert EXP.cert_health({"days_remaining": float("-inf")}) is None
+
+
 def test_cert_health_orthogonal_to_attribution_and_exposure():
     # an expired cert must not change the edge verdict or the exposure state:
     # it is a hygiene observation, not an attribution or exposure signal.
