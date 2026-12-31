@@ -373,3 +373,50 @@ def test_vercel_behind_customer_cloudflare_is_cloudflare_edge():
                         "x-vercel-id": "sin1::x", "x-vercel-cache": "HIT"})
     assert att["state"] == ATT.STATE_ATTRIBUTED and att["vendor"] == "cloudflare"
     assert "vercel" in [c["vendor"] for c in att["related"]]
+
+
+class TestAwsApiGatewayAndSection:
+    """aws-apigateway + section (gap analysis, 0.31.0). Passive, specific,
+    non-colliding; API Gateway is an origin LAYER so it can't mask a CDN edge."""
+
+    def test_apigateway_rest_extended_request_id(self):
+        assert "aws-apigateway" in _names(headers={"x-amz-apigw-id": "Ab3CdEf="})
+
+    def test_apigateway_http_api_request_id(self):
+        assert "aws-apigateway" in _names(headers={"apigw-requestid": "Nk2p-xyz"})
+
+    def test_apigateway_ignores_shared_overridable_amzn_request_id(self):
+        # x-amzn-RequestId is client-overridable and shared with Lambda function
+        # URLs and other AWS services — it must NOT attribute API Gateway
+        assert "aws-apigateway" not in _names(headers={"x-amzn-requestid": "a-uuid"})
+
+    def test_apigateway_is_an_origin_layer_under_cloudfront(self):
+        # trap #12: an edge-optimized REST API sits behind CloudFront; the edge
+        # must stay CloudFront with API Gateway as a layer, never dragged UNKNOWN
+        att = _att(headers={"x-amz-cf-id": "cfid",
+                            "via": "1.1 d111.cloudfront.net (CloudFront)",
+                            "x-amz-apigw-id": "apg1"}, ips=["3.168.0.66"])
+        assert att["state"] == ATT.STATE_ATTRIBUTED
+        assert att["vendor"] == "aws-cloudfront"
+        assert "aws-apigateway" in [l["vendor"] for l in att["layers"]]
+
+    def test_apigateway_http_api_is_also_a_layer_under_cloudfront(self):
+        # the HTTP-API header (apigw-requestid) routes through the same origin
+        # layer path as REST, so it too must not mask the CloudFront edge
+        att = _att(headers={"x-amz-cf-id": "cfid",
+                            "via": "1.1 d111.cloudfront.net (CloudFront)",
+                            "apigw-requestid": "Nk2p-xyz"}, ips=["3.168.0.66"])
+        assert att["vendor"] == "aws-cloudfront"
+        assert "aws-apigateway" in [l["vendor"] for l in att["layers"]]
+
+    def test_apigateway_alone_is_the_primary_origin(self):
+        # a direct execute-api host (no edge in front): API Gateway is primary
+        att = _att(headers={"apigw-requestid": "xyz"}, ips=["198.51.100.7"])
+        assert att["vendor"] == "aws-apigateway" and att["role"] == "origin"
+
+    def test_section_io_id_response_header(self):
+        assert "section" in _names(headers={"section-io-id": "1-2-3abcDEF"})
+
+    def test_section_and_apigateway_negative_on_plain_host(self):
+        names = _names(headers={"server": "nginx", "x-amzn-requestid": "u"})
+        assert "section" not in names and "aws-apigateway" not in names

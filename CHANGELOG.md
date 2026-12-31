@@ -5,6 +5,30 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.31.0] — 2026-12-31
+
+### Added
+- **Two new vendors (150 total), from a disciplined coverage-gap analysis — both
+  passive, specific, and non-colliding:**
+  - **aws-apigateway** (gateway). AWS API Gateway stamps a service-generated,
+    caller-un-overridable extended-request-id header on every response:
+    `x-amz-apigw-id` (REST APIs) or `apigw-requestid` (HTTP APIs); the `apigw-*`
+    / `x-amz-*` header prefixes are reserved, so neither can be forged via
+    response mapping. Deliberately NOT keyed on `x-amzn-RequestId` (a client can
+    override it and it is shared with Lambda and other AWS services).
+    `deployment: origin` on purpose: API Gateway fronts the app's own
+    Lambda/microservice back end, so an edge-optimized API behind CloudFront
+    attributes the CloudFront edge with API Gateway as a *layer* — a weak
+    header-only match can't tie the real edge down to UNKNOWN (trap #12).
+  - **section** (cdn/edge). Section (section.io / CloudFlow) copies its
+    per-request `section-io-id` into the response, so the header marks a
+    Section-fronted host on an ordinary GET. Keyed on `section-io-id` only (the
+    richer `section-*` debug headers require a `section-debug` request header, so
+    they are not passive).
+  - Each ships a positive, a negative (e.g. a bare `x-amzn-RequestId` must not
+    attribute API Gateway), and — for API Gateway — a collision/layer test.
+    Sources recorded in the signature files; verified 2026-12-31.
+
 ## [0.30.5] — 2026-12-31
 
 ### Added
