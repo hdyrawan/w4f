@@ -395,6 +395,23 @@ new output paths going through these.
     guard is: when you add or edit a cookie rule, write the literal in the case the
     server sends, or prefix `(?i)`; a lowercase rule for a mixed-case cookie is the
     bug.
+14. **A `(?:[a-z0-9-]+\.)*` subdomain prefix before a fixed suffix is a ReDoS AND
+    redundant.** Signature regexes run over text the REMOTE host controls (its
+    CNAME chain, its reverse-DNS zone, its header/cookie values), and a hostile
+    target can return many long records — so a pattern that backtracks
+    catastrophically hangs the scan, the exact threat w4f faces. Seven CNAME/PTR
+    rules carried `(?:^|[\s.])(?:[a-z0-9-]+\.)*SUFFIX(?:\s|$)`; a crafted
+    `a.a.a.…` input drove akamai's to ~500ms (×158 vendors ×N records = a hang).
+    The prefix group is ALSO pure dead weight for `re.search`: the `(?:^|[\s.])`
+    left-anchor already matches the dot right before SUFFIX, so `foo.bar.SUFFIX`
+    matches without it (verified: 0 match-set changes across a 9.6k-hostname
+    corpus, worst case 500ms→0.4ms). Write a delegation suffix as
+    `(?:^|[\s.])SUFFIX(?:\s|$)` — never prepend `(?:[a-z0-9-]+\.)*`. (Python 3.10
+    has no atomic/possessive groups to make it safe, and bounding it `{0,16}`
+    would change the match set; removal is the fix.) `tests/test_regex_redos.py`
+    stress-tests every signature regex and fails if one exceeds 50ms, so a
+    reintroduction is caught in CI. A bounded `(?:…)?` (optional single label) is
+    fine — it cannot backtrack — but is equally redundant, so prefer omitting it.
 
 ## Verification
 

@@ -30,7 +30,7 @@ VENDOR = {'name': 'akamai',
  # `edgekey[-.]` covers edgekey.net and edgekey-staging.net without matching
  # an unrelated hostname that merely starts with "edgekey" (the ns-cache
  # substring lesson).
- 'cname': r'(?:^|[\s.])(?:[a-z0-9-]+\.)*(?:(?:akamaized|akamaihd|edgesuite|edgekey|akamaiedge|akadns)(?:-staging)?\.net|akamai\.net|akamaitechnologies\.com)(?:\s|$)',
+ 'cname': r'(?:^|[\s.])(?:(?:akamaized|akamaihd|edgesuite|edgekey|akamaiedge|akadns)(?:-staging)?\.net|akamai\.net|akamaitechnologies\.com)(?:\s|$)',
  'ptr': r'(?:^|[\s.])akamaitechnologies\.com(?:\s|$)',
  'nets': ['23.32.0.0/11',
           '104.64.0.0/10',
