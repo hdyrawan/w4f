@@ -16,6 +16,19 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.22.0] — 2026-12-31
+
+### Changed
+- **Comodo cWatch (`comodo-cwatch`) now detects the short `CWAF` banner.** The
+  existing signature matched only the long `Server: Protected by COMODO WAF`
+  form; a diverse cross-sector/region sweep found deployments that emit the short
+  `Server: CWAF` (plus `x-generator: CWAF`) instead, which read as UNKNOWN. The
+  rule now also matches those forms (and the "COMODO WAF" branch is tightened
+  with a word boundary). No new vendor — this enhances an existing signature;
+  resolves 1 previously-UNKNOWN host, 0 collisions across the whole corpus.
+  `deployment` is now left unset (cWatch is sold both as a cloud service and a
+  self-hosted ruleset — the Imperva both-ways precedent).
+
 ## [0.21.0] — 2026-12-31
 
 ### Fixed
