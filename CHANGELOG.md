@@ -5,6 +5,17 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [Unreleased]
+
+### Changed
+- **`--workers` default raised from 8 to 20** for faster fleet sweeps. Thread
+  creation is lazy, so a higher cap costs nothing on a small scan (a 3-host run
+  still spawns 3 threads) while roughly 2.5×-ing throughput on a large one. This
+  changes no evidence or attribution: each host still receives exactly one TLS
+  handshake and one GET, so the extra concurrency is not per-target load — the
+  per-domain `--delay` backoff remains the politeness guard. Lower `--workers`
+  for a large single-domain sweep; raise it for a diverse fleet.
+
 ## [0.28.0] — 2026-12-31
 
 ### Fixed

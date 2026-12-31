@@ -272,6 +272,13 @@ class TestHostportValidation:
             ok, _ = _validate_hostport(good)
             assert ok, good
 
+    def test_workers_default_is_fleet_scale(self):
+        # concurrency must be on by default at fleet scale (not a timid 1-2);
+        # thread creation is lazy so a high cap is free for a small sweep. This
+        # locks the INTENT, not the exact number -- a future tune stays green.
+        ns = build_parser().parse_args(["--target", "example.com"])
+        assert ns.workers >= 16
+
     def test_empty_rejected(self):
         ok, msg = _validate_hostport("")
         assert not ok and "empty" in msg
