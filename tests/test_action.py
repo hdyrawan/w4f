@@ -39,15 +39,21 @@ def test_action_metadata_shape():
     assert any(s.get("id") == "scan" for s in steps)
 
 
-def test_no_inline_input_interpolation_in_run_scripts():
-    # ${{ inputs.* }} must never appear inside a run: body — that is the shell
-    # injection vector. Inputs are bound through env: and read as "$VAR".
+def test_no_action_expression_in_run_scripts():
+    # No `${{ ... }}` may appear inside a run: body — for TWO reasons. (1) an
+    # `${{ inputs.* }}` interpolation is a shell-injection vector. (2) GitHub
+    # parses an action-expression inside a run body even in a shell COMMENT, so a
+    # stray `${{ }}` (e.g. in a hardening note) makes the whole action fail to
+    # load on the runner with "An expression was expected" — a YAML parser and a
+    # bash-extraction test both miss it, only the real runner catches it. Inputs
+    # are bound through env: and read as "$VAR"; keep run bodies expression-free.
     d = _load()
     for s in d["runs"]["steps"]:
         run = s.get("run", "")
-        assert "${{ inputs." not in run, (
-            f"step {s.get('name')!r} interpolates an input into the shell; "
-            "bind it via env: and read \"$VAR\" instead")
+        assert "${{" not in run, (
+            f"step {s.get('name')!r} has a '${{{{' action-expression in its run "
+            "body (even in a comment this breaks the action); bind values via "
+            "env: and read \"$VAR\", and keep expressions out of run bodies")
 
 
 def _scan_body(d) -> str:

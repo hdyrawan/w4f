@@ -44,3 +44,7 @@ jobs:
           python -m pytest -q
       - name: Publish to PyPI (trusted publisher)
         uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          # idempotent: a re-run or a re-pointed tag whose version is already on
+          # PyPI skips the upload and stays green instead of failing
+          skip-existing: true

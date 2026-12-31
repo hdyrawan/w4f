@@ -65,7 +65,8 @@ runs:
         W4F_EXTRAS: ${{ inputs.extras }}
       run: |
         set -euo pipefail
-        # Build the pip spec from env (never interpolate ${{ }} into the shell).
+        # Build the pip spec from env (inputs are bound via env:, never templated
+        # into this script — GitHub parses an action-expression even in a comment).
         if [ -n "$W4F_EXTRAS" ]; then
           spec="w4f[${W4F_EXTRAS}]${W4F_VERSION}"
         else
