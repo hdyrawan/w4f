@@ -92,6 +92,21 @@ class TestRedirectFollowing:
         assert len(out["redirects"]) <= 3  # initial + 2 hops
         assert out["status"].startswith("HTTP/1.1 301")
 
+    def test_redirect_with_bad_port_does_not_crash(self, tls_server):
+        # urlparse(loc).port RAISES on an out-of-range/non-numeric port; a hostile
+        # or misconfigured redirect must not escape http_get (which never raises),
+        # mislabel the TLS success, or drop HTTP fingerprinting. The malformed hop
+        # is treated like an unparseable Location: stop, keep the current response.
+        for bad in ("99999", "abc", "-1"):
+            redir = tls_server(status="HTTP/1.1 302 Found",
+                               headers=[f"Location: https://example.com:{bad}/next",
+                                        "Server: cloudflare"],
+                               body=b"redirecting")
+            out = http_get("127.0.0.1", redir.port, "/", 5.0)   # must not raise
+            assert out["status"].startswith("HTTP/1.1 302")
+            # the current response's headers survive for fingerprinting
+            assert out["headers"].get("server") == "cloudflare"
+
 
 class TestVerifyBlock:
     def test_fortiweb_block(self, tls_server):

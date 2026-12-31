@@ -736,6 +736,16 @@ def http_get(host: str, port: int, path: str, timeout: float,
             if loc.startswith("https://"):
                 from urllib.parse import urlparse
                 u = urlparse(loc)
+                # `.port` is a property that RAISES ValueError on an out-of-range
+                # (:99999) or non-numeric (:abc) port — read it guarded, before any
+                # state change, or a hostile/misconfigured redirect escapes http_get
+                # (which never raises), mislabels a TLS success as a TLS failure, and
+                # silently drops all HTTP fingerprinting for the host. Treat a bad
+                # port like an unparseable Location: stop, keep the current response.
+                try:
+                    nxt_port = u.port or 443
+                except ValueError:
+                    break
                 nxt = u.hostname or cur_host
                 # A hostile target must not steer the scanner at internal
                 # services via a redirect: refuse a hop to a local/private
@@ -746,7 +756,7 @@ def http_get(host: str, port: int, path: str, timeout: float,
                     result["final_host"] = cur_host
                     return result
                 cur_host = nxt
-                cur_port = u.port or 443
+                cur_port = nxt_port
                 cur_path = u.path or "/"
                 if u.query:
                     cur_path += "?" + u.query
