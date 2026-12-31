@@ -62,3 +62,20 @@ jobs:
           w4f --version
           w4f --help >/dev/null
           echo "smoke ok"
+
+  docker:
+    name: Docker build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Build only (no registry push): keeps the shipped Dockerfile from
+      # silently rotting (e.g. a pyproject change breaking the install), and
+      # confirms the image runs offline commands as the non-root user.
+      - name: Build image
+        run: docker build -t w4f:ci .
+      - name: Smoke-run the image
+        run: |
+          docker run --rm w4f:ci --version
+          docker run --rm w4f:ci --list-signatures >/dev/null
+          test "$(docker run --rm --entrypoint id w4f:ci -u)" != "0"
+          echo "docker ok (non-root)"
