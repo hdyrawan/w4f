@@ -127,7 +127,7 @@ Sits in front of the origin — a CDN, WAF, load balancer or gateway in the requ
 | wangsu | cname, header |
 | webflow | net, cname, header |
 | wedos | header |
-| wordfence | header, block(verify) |
+| wordfence | block(verify) |
 | wordpress-com | net, header |
 | wordpress-vip | net, cname, header |
 | wpengine | net, cname, header |

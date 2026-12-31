@@ -34,6 +34,16 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
   never fired on a real deployment (zero false positives, but also zero true
   positives — it overstated coverage), and its markers are not primary-sourced.
   Removed rather than left as dead weight; no honest passive replacement exists.
+- **`wordfence`'s phantom `server: wf[_-]?waf` header leg** (the signature
+  itself stays — only the dead leg is dropped). Wordfence is a PHP WordPress
+  plugin / `auto_prepend_file` firewall that runs inside the web server and
+  never sets the `Server` response header (verified: no `header('Server:…')` in
+  its source; its block sets only 403 + Content-Type + Cache-Control +
+  Retry-After, and `wf-waf` is only the internal library directory path, never a
+  header value). The leg could not fire; Wordfence remains detected by its real
+  artifact, the `wordfence`-branded block body (refusal-status-gated, trap #8).
+  Found by a table-wide audit for naxsi-style dead rules — the only other
+  high-confidence phantom; the rest of the header/cookie rules verified sound.
 
 ### Added
 - **BunkerWeb (`bunkerweb`).** The nginx-based self-hosted reverse-proxy WAF
