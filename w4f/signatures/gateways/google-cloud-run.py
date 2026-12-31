@@ -2,5 +2,5 @@
 
 VENDOR = {'name': 'google-cloud-run', 'deployment': 'cloud',
  'headers': {'x-cloud-trace-context': None},
- 'cname': '\\.run\\.app$',
- 'ptr': 'run\\.app$'}
+ 'cname': r'(?:^|[\s.])run\.app(?:\s|$)',
+ 'ptr': r'(?:^|[\s.])run\.app(?:\s|$)'}

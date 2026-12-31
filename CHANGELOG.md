@@ -5,6 +5,78 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.36.0] — 2026-12-31
+
+User-reported bug batch (reproduced): correctness + CI-gating + SSRF hardening.
+Bundled as one release.
+
+### Fixed
+- **Unlisted TLS-inspection gateways no longer yield a silently-wrong SPKI pin.**
+  Interception was only detected against a fixed vendor list, so a corporate or
+  container gateway whose CA is not on it re-signed every site, the chain
+  verified locally, and w4f handed back the gateway's pin as the host's with no
+  warning. A new generic check (`pin_trust_warning`) flags a verified chain whose
+  leaf issuer is not a recognized public CA as an `UNVERIFIED-PIN` caveat ("the
+  SPKI pin may belong to a middlebox — verify the issuer"). It is a soft caveat,
+  not an interception verdict: it never changes the vendor attribution (a
+  transparent proxy still forwards the real site's headers), only warns the
+  pin/cert are unverifiable against a public trust anchor. Self-signed/unverified
+  chains and known inspection vendors are handled by their existing paths.
+- **Unrelated IP targets were grouped as siblings.** `104.18.0.1` and `45.33.0.1`
+  shared a group key ("0.1") because the registrable-domain fallback took the last
+  two labels, so one being PROTECTED marked the other INCONSISTENT in an IP-list
+  scan. An IP literal is now always its own group.
+- **A host with no CNAME was reported as its own CNAME.** `getaddrinfo` echoes the
+  query name as the canonical name when there is no alias (`example.org` ->
+  `example.org`); that self-echo is now dropped (a differing canonical name is still
+  kept as a real alias).
+- **Display: an 8-character triage label (`EXPOSURE`) butted against its value**
+  ("EXPOSUREPROTECTED"); a separator is now guaranteed.
+- **Errored hosts no longer reported as DIRECT exposure.** A refused connection,
+  timeout, or TLS/HTTP failure produced "traffic reaches the host directly" —
+  but the host never answered. Errored hosts (any `error`/`error_class`) are now
+  UNKNOWN with a "host did not respond" reason. This also stops a transient
+  timeout from flipping a host's exposure and manufacturing a false
+  `--baseline` regression. (mTLS is not an error — the certificate-required
+  finding is unaffected.)
+- **Redirect SSRF guard bypassed by lenient IPv4 literals.** `https://127.1/`,
+  decimal `https://2130706433/`, hex and octal forms all connect to loopback via
+  `inet_aton` but the strict `ipaddress` parser rejected them, so the
+  internal-redirect refusal let them through. The guard now parses through the
+  same lenient path and additionally resolves a redirect hostname to check its
+  addresses (an internal-pointing name is the same hole).
+- **`--baseline` failed open.** A missing file, invalid JSON, or wrong-shape
+  (non-array) baseline printed a warning (or nothing) and exited 0 — a CI
+  regression gate that silently never ran. An unusable baseline is now a usage
+  error (exit 2), failing closed.
+- **`--fail-on origin-exposed` missed the mixed-A-record bypass.** A host
+  PROTECTED on its edge IP but leaving a raw origin in the same A-record
+  (`exposure.origin_candidates`, flagged critical in reports) did not trip the
+  gate. It now does.
+- **Action `soft-fail` hid a misconfigured gate.** `soft-fail: true` swallowed
+  every non-zero exit including a usage error (exit 2: a mistyped `--fail-on`
+  condition, an unusable `--baseline`). It now suppresses only finding codes
+  (1/3/4); a usage error always fails. The example workflow's re-assert fails on
+  exit 2 as well as 4.
+- **New origin vendors were not wired into bypass detection.** Contabo
+  (`contaboserver.net`), Scaleway (`scw.cloud`), Leaseweb (`leaseweb.com`) and
+  legacy Vultr (`choopa.net`) were identified as origins but absent from the
+  exposure engine's origin-PTR set, so an A-record bypass through them was
+  missed. Added, with a parity test that forces every origin-deployment vendor's
+  real PTR to stay covered.
+- **Six delegation patterns still matched lookalike substrings** (the v0.35.0
+  anchoring pass missed them): `aliyun`, `kakao`, `pepyaka`, `baidu-bfe`,
+  `google-cloud-run`, `aws-app-runner`. Anchored to a domain-suffix boundary;
+  real prefix-glued vendor domains (Aliyun `alikunlun.com`/`.net`) still match.
+- **Ambiguous exposure reason read "None has no published ranges."** An AMBIGUOUS
+  attribution (no single vendor) now reports EDGE_UNVERIFIED naming the tied
+  candidates.
+
+### Changed
+- The Action bakes its own version (`W4F_PINNED`) so pinning the action tag
+  (`uses: hdyrawan/w4f@vX.Y.Z`) installs w4f `==X.Y.Z` by default instead of
+  latest PyPI; override with the `version` input. Guarded by the consistency test.
+
 ## [0.35.0] — 2026-12-31
 
 ### Changed

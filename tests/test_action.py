@@ -175,3 +175,19 @@ def test_scan_step_errors_with_no_target(tmp_path):
                        capture_output=True, text=True)
     assert r.returncode == 2
     assert "no target given" in (r.stdout + r.stderr)
+
+
+def test_soft_fail_lets_usage_error_through():
+    """soft-fail must suppress finding codes (1/3/4) but NEVER a usage error
+    (exit 2: a mistyped --fail-on or an unusable --baseline). Swallowing exit 2
+    would let a misconfigured gate silently never run. Lifts the exact guard the
+    action's scan step applies and checks it per code."""
+    d = _load()
+    scan = next(s for s in d["runs"]["steps"] if s.get("id") == "scan")
+    assert 'code" != "2"' in scan["run"], "soft-fail no longer special-cases exit 2"
+    guard = 'if [ "$SF" = "true" ] && [ "$code" != "2" ]; then exit 0; fi; exit $code'
+    results = {}
+    for code in range(5):
+        p = subprocess.run(["bash", "-c", f'SF=true; code={code}; {guard}'])
+        results[code] = p.returncode
+    assert results == {0: 0, 1: 0, 2: 2, 3: 0, 4: 0}

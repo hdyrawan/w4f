@@ -154,6 +154,8 @@ _ORIGIN_PTR = (
     "googleusercontent.com", "cloudwaysapps.com", "contabo.net",
     "clients.your-server.de", "static.hetzner.com", "linodeusercontent.com",
     "digitalocean.com", "linode.com", "members.linode.com",
+    # keep in step with the origin-deployment signatures (test_origin_ptr_parity):
+    "contaboserver.net", "choopa.net", "scw.cloud", "leaseweb.com",
     "kasserver.com", "ispgateway.de", "rzone.de", "home.pl",
 )
 
@@ -299,9 +301,32 @@ def assess(result: dict) -> dict:
     # A non-interception block page is the strongest inline-edge proof the scan
     # can hold (the host served the edge's OWN refusal page), so reconcile it
     # with the verdict below. It carries its own provenance (passive vs verify).
+    # Computed BEFORE the error gate: a --verify block page that demonstrably
+    # filtered our probe still proves a WAF even if the passive GET also errored.
     blk = result.get("block") if isinstance(result.get("block"), dict) else None
     block_vendor = blk.get("vendor") if blk and not blk.get("interception") else None
     block_src = (blk.get("source") if blk else None) or "unknown"
+
+    # A host that errored (DNS/TLS/HTTP failure, refused connection, timeout)
+    # did NOT answer, so "traffic reaches the host directly" (DIRECT) would be a
+    # lie — we never reached it. Exposure is UNKNOWN. (mTLS is NOT an error: the
+    # certificate-required alert is the `mtls` finding, result['error'] is unset,
+    # so that path is not caught here.) This also stops a transient timeout from
+    # flipping a host to DIRECT and manufacturing an INCONSISTENT --baseline
+    # regression against a clean prior run. EXCEPTION: a demonstrated block page
+    # (a WAF filtered us) still proves PROTECTED even alongside a later error —
+    # don't let a flaky GET erase a --verify confirmation.
+    if state == ATT.STATE_ERROR or result.get("error"):
+        if block_vendor:
+            out["exposure"] = PROTECTED
+            out["edge"] = block_vendor
+            out["reason"] = (f"{block_vendor} returned its own block page — a WAF "
+                             f"filtered the probe (the host otherwise errored)")
+            out["confirmed_by"] = f"block-page ({block_src})"
+            return out
+        out["reason"] = (f"host did not respond ({result.get('error') or 'error'}); "
+                         "exposure cannot be assessed")
+        return out
 
     # No edge recognised -> normally the host is reached directly. But a WAF that
     # is passively silent (FortiWeb/AWS-WAF — the reason --verify exists) still
@@ -309,7 +334,7 @@ def assess(result: dict) -> dict:
     # wording stays neutral between a fronting appliance and a host-resident WAF
     # (wordfence/imunify360/…): "filtering this host" is true of both, where
     # "the edge is inline" would over-claim a network edge the plugin isn't.
-    if state in (ATT.STATE_UNKNOWN, ATT.STATE_ERROR) or att.get("role") == "origin":
+    if state == ATT.STATE_UNKNOWN or att.get("role") == "origin":
         if block_vendor:
             out["exposure"] = PROTECTED
             out["edge"] = block_vendor
@@ -322,6 +347,19 @@ def assess(result: dict) -> dict:
         return out
 
     vendor = att.get("vendor")
+    if not vendor:
+        # AMBIGUOUS: two or more edge candidates too close to separate, so there
+        # is no single edge whose range to check — EDGE_UNVERIFIED. Name the
+        # rivals; never render "None has no published ranges".
+        cands = [c.get("vendor") for c in (att.get("candidates") or []) if c.get("vendor")]
+        out["exposure"] = EDGE_UNVERIFIED
+        out["reason"] = (
+            "edge is ambiguous between " + " and ".join(cands)
+            + "; no single candidate to confirm against its published IP range"
+            if cands else
+            "edge could not be resolved to a single candidate to confirm")
+        return out
+
     inrange = _ip_in_edge_range(result, vendor)
     if inrange is True:
         out["exposure"] = PROTECTED
@@ -447,6 +485,16 @@ def registrable_domain(host: str) -> str:
     (``find_origin_candidates`` resolves same-key siblings) must treat it as a
     lead to verify, never a guarantee of common ownership.
     """
+    # An IP literal is ALWAYS its own group. 104.18.0.1 and 45.33.0.1 are not
+    # siblings just because both end ".0.1"; the two-label fallback below would
+    # otherwise key them both on "0.1" and let one mark the other INCONSISTENT.
+    bare = (host or "").strip().strip("[]").split("%")[0]
+    try:
+        ipaddress.ip_address(bare)
+        return host or ""
+    except ValueError:
+        pass
+
     labels = (host or "").lower().strip(".").split(".")
     if len(labels) < 2:
         return host or ""

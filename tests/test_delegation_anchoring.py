@@ -42,6 +42,17 @@ CNAME_CASES = [
     ("fastly", "x.fastly.net", ["notfastly.net", "myfastlylb.net"]),
     ("fastly", "z.fastly-edge.com", []),
     ("azure-frontdoor", "host.azurefd.net", ["notazurefd.net", "fooazurefd.net"]),
+    # second-round anchoring (unanchored SLD alternatives still leaked lookalikes)
+    ("aliyun", "foo.alicdn.com", ["evilalicdn.com", "alicdn.com.evil.example", "alicdn.community.example"]),
+    ("aliyun", "x.w.alikunlun.com", ["notkunlun.com"]),   # real ali-prefixed domain must still match
+    ("aliyun", "y.alikunlun.net", []),
+    ("aliyun", "a.kunlungr.com", []),
+    ("kakao", "a.kgslb.com", ["fakekgslb.com", "kgslb.com.evil.example", "kgslb.community"]),
+    ("kakao", "b.kgns3.com", []),
+    ("pepyaka", "user.wixdns.net", ["fakewixdns.net", "wixdns.network.evil", "wix.community.example"]),
+    ("baidu-bfe", "www.a.shifen.com", ["evilshifen.com", "shifen.com.evil.example"]),
+    ("google-cloud-run", "svc-hash.region.run.app", ["myrun.app", "run.app.evil.example"]),
+    ("aws-app-runner", "id.region.awsapprunner.com", ["evilawsapprunner.com", "awsapprunner.com.evil"]),
 ]
 
 # (vendor, a real PTR that MUST match, [attack strings that must NOT match])

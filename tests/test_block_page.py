@@ -231,6 +231,39 @@ class TestPathInterception:
                     "Sectigo Limited", "Google Trust Services"):
             assert detect_interception({"issuer_org": org, "issuer": org}) is None
 
+    def test_unlisted_gateway_cert_warns_on_pin(self):
+        # The gap the user hit: a corporate/container TLS-inspection gateway whose
+        # CA is NOT in the fixed vendor list re-signs every site. The chain
+        # verifies locally, so detect_interception misses it — but the pin is the
+        # gateway's. pin_trust_warning catches it generically.
+        from w4f.scanner import pin_trust_warning, detect_interception
+        mitm = {"issuer_org": "Acme Corp Proxy CA", "issuer": "Acme Root",
+                "subject": "host.example", "subject_org": ""}
+        assert detect_interception(mitm) is None          # fixed list misses it
+        w = pin_trust_warning(mitm, True)                 # generic catch
+        assert w and "public CA" in w and "pin" in w.lower()
+
+    def test_pin_warning_quiet_on_public_ca_selfsigned_and_unverified(self):
+        from w4f.scanner import pin_trust_warning
+        # recognized public CA on a verified chain -> no caveat
+        for org in ("DigiCert Inc", "Let's Encrypt", "Google Trust Services LLC",
+                    "Cloudflare, Inc.", "Amazon", "Microsoft Corporation"):
+            assert pin_trust_warning({"issuer_org": org, "issuer": org,
+                                      "subject": "example.com"}, True) is None
+        # self-signed leaf (issuer == subject) is not a re-sign
+        assert pin_trust_warning({"issuer_org": "Box", "issuer": "b.local",
+                                  "subject": "b.local", "subject_org": "Box"}, True) is None
+        # a non-public issuer on an UNVERIFIED chain is a separate signal, not this one
+        assert pin_trust_warning({"issuer_org": "Weird CA", "subject": "x"}, False) is None
+        assert pin_trust_warning({"issuer_org": "Weird CA", "subject": "x"}, None) is None
+
+    def test_known_inspection_vendor_not_double_reported_as_pin_caveat(self):
+        # Fortinet is owned by the hard interception path; the soft caveat must
+        # stay silent so it isn't reported twice.
+        from w4f.scanner import pin_trust_warning
+        assert pin_trust_warning({"issuer_org": "Fortinet", "issuer": "FG1",
+                                  "subject": "x"}, True) is None
+
     def test_interception_page_never_becomes_a_block_finding(self):
         # `block` feeds --csv/--sarif as a finding ABOUT THE HOST; an
         # interception page is a fact about our own path instead

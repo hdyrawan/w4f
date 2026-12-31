@@ -3,7 +3,7 @@
 # nets: registered to Wix.com (RIPE) (2026-12-30).
 VENDOR = {'name': 'pepyaka',
  'headers': {'server': 'pepyaka', 'x-wix-request-id': None},
- 'cname': r'\.wix\.com|wixdns\.net',
+ 'cname': r'(?:^|[\s.])(?:wix\.com|wixdns\.net)(?:\s|$)',
  'nets': [
   '185.230.60.0/22',
  ]}

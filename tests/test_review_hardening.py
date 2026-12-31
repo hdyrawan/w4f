@@ -240,3 +240,23 @@ def test_tencent_shared_cnames_do_not_triple_tie():
     v, state = run("host.example.com.eo.dnse4.com")
     assert v == {"tencent-edgeone"} and state == "ATTRIBUTED"
     assert "tencent-gateway" not in run("x.dnsv1.com")[0]
+
+
+def test_row2_full_width_label_keeps_a_separator():
+    # "EXPOSURE" is exactly the 8-wide label field, so a naive f"{label:<8}" left
+    # it butting against the value ("EXPOSUREPROTECTED"). A separator is required.
+    from w4f.report import _row2
+    out = _row2("EXPOSURE", "PROTECTED — x")
+    assert "EXPOSUREPROTECTED" not in out
+    assert "EXPOSURE PROTECTED" in out
+    # shorter labels still align (value column unchanged)
+    assert _row2("ORIGIN?", "y") == "  ORIGIN? y"
+    assert _row2("note", "z") == "  note    z"
+
+
+def test_exposure_line_has_space_after_label():
+    from w4f.report import _exposure_lines
+    r = {"exposure": {"exposure": "PROTECTED", "reason": "in range",
+                      "confirmed_by": "block-page (passive)"}}
+    line = "".join(_exposure_lines(r))
+    assert "EXPOSUREPROTECTED" not in line

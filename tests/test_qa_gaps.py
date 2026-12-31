@@ -36,6 +36,23 @@ def test_resolve_dns_failure_returns_empty_lists():
     assert isinstance(out["ptr"], list)
 
 
+def test_no_phantom_self_cname(monkeypatch):
+    # A host with no CNAME: getaddrinfo echoes the query name as the "canonical
+    # name" (example.org -> example.org). That is NOT an alias — it must not be reported
+    # as the host being its own CNAME. A canonname that DIFFERS is a real alias.
+    import socket
+    import w4f.scanner as sc
+    monkeypatch.setattr(sc, "HAVE_DNS", False)   # force the AI_CANONNAME path
+
+    def fake_gai(host, *a, **k):
+        canon = host if "ALIAS" not in host else "edge.vendor.example"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, canon, ("203.0.113.9", 0))]
+
+    monkeypatch.setattr(sc.socket, "getaddrinfo", fake_gai)
+    assert resolve("pypi.example")["cname"] == []                 # self echo dropped
+    assert resolve("ALIAS.example")["cname"] == ["edge.vendor.example"]  # real alias kept
+
+
 def test_probe_one_no_http_skips_get():
     import socket
     s = socket.socket()

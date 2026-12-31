@@ -356,6 +356,54 @@ class TestFailOn:
         clean = [{"exposure": {"exposure": "PROTECTED"}, "cert_health": "ok"}]
         assert fail_on_hits(clean, ["origin-exposed", "cert-expired", "cert-weak"]) == {}
 
+    def test_origin_exposed_catches_mixed_a_record_bypass(self):
+        # A host PROTECTED on its edge IP but leaving a raw origin in the same
+        # A-record (exposure.origin_candidates) is a direct CDN bypass; the
+        # origin-exposed gate must fire on it even though the state is PROTECTED.
+        from w4f.cli import fail_on_hits
+        bypass = [{"exposure": {"exposure": "PROTECTED",
+                                "origin_candidates": [{"ip": "203.0.113.9"}]}}]
+        assert fail_on_hits(bypass, ["origin-exposed"]) == {"origin-exposed": 1}
+        # a clean PROTECTED host with no origin candidate does NOT fire
+        assert fail_on_hits([{"exposure": {"exposure": "PROTECTED"}}],
+                            ["origin-exposed"]) == {}
+
+
+class TestBaselineGate:
+    """--baseline is a CI gate: an unusable baseline must fail closed (exit 2),
+    never silently pass (regression that green-passed a missing/wrong-shape file)."""
+
+    def _run(self, monkeypatch, extra):
+        from w4f.cli import main
+        monkeypatch.setattr(sys, "argv", ["w4f"])
+        return main(["--target", "example.com", "--no-http", "--quiet"] + extra)
+
+    def test_missing_baseline_exits_2(self, monkeypatch, tmp_path):
+        with pytest.raises(SystemExit) as e:
+            self._run(monkeypatch, ["--baseline", str(tmp_path / "nope.json")])
+        assert e.value.code == 2
+
+    def test_wrong_shape_baseline_exits_2(self, monkeypatch, tmp_path):
+        p = tmp_path / "b.json"
+        p.write_text('{"not": "a list"}')
+        with pytest.raises(SystemExit) as e:
+            self._run(monkeypatch, ["--baseline", str(p)])
+        assert e.value.code == 2
+
+    def test_invalid_json_baseline_exits_2(self, monkeypatch, tmp_path):
+        p = tmp_path / "b.json"
+        p.write_text("{bad json")
+        with pytest.raises(SystemExit) as e:
+            self._run(monkeypatch, ["--baseline", str(p)])
+        assert e.value.code == 2
+
+    def test_valid_list_baseline_is_accepted(self, monkeypatch, tmp_path):
+        p = tmp_path / "b.json"
+        p.write_text("[]")
+        # an empty prior run is a usable baseline (no regressions) -> not exit 2
+        rc = self._run(monkeypatch, ["--baseline", str(p)])
+        assert rc in (0, 1, 3)  # whatever the scan yields, NOT a usage error
+
     def test_error_is_not_a_condition(self):
         # `error` is deliberately absent (a host error already forces exit 1)
         from w4f.cli import _FAIL_ON_CHECKS

@@ -366,7 +366,12 @@ def resolve(host: str) -> dict:
             # to match the dnspython path (line ~201).
             for info in socket.getaddrinfo(host, None, flags=socket.AI_CANONNAME):
                 canon = (info[3] or "").rstrip(".")
-                if canon and canon not in out["cname"]:
+                # When a host has no CNAME, getaddrinfo echoes the query name
+                # itself as the "canonical name" (example.org -> example.org).
+                # That is NOT a delegation — appending it reports a host as its own CNAME.
+                # Only a canonname that DIFFERS from the host is a real alias.
+                if (canon and canon.lower() != (host or "").rstrip(".").lower()
+                        and canon not in out["cname"]):
                     out["cname"].append(canon)
         except Exception as e:
             log.debug("canonical-name lookup failed for %s: %s", host, e)
@@ -735,16 +740,46 @@ def _is_blocking_status(data: bytes) -> bool:
 
 
 def _is_internal_literal(h: str) -> bool:
-    """True for localhost or a private/loopback/link-local/reserved IP literal."""
+    """True for localhost or a private/loopback/link-local/reserved IP literal.
+
+    Catches the lenient IPv4 forms the socket layer (inet_aton/getaddrinfo)
+    accepts but the strict ipaddress parser rejects — 127.1, decimal
+    2130706433, octal 017700000001, hex 0x7f.1 — each of which connects to
+    127.0.0.1. Matching only the canonical form let a hostile redirect reach a
+    loopback service through any of these shorthands.
+    """
     h = (h or "").lower().rstrip(".")
     if h == "localhost" or h.endswith(".localhost"):
         return True
+    bare = h.split("%")[0].strip("[]")
     try:
-        ip = ipaddress.ip_address(h.split("%")[0])
+        ip = ipaddress.ip_address(bare)
     except ValueError:
-        return False
+        try:                       # lenient IPv4 shorthands (same parse the socket uses)
+            ip = ipaddress.ip_address(socket.inet_aton(bare))
+        except (OSError, ValueError, UnicodeError):
+            return False
     return (ip.is_private or ip.is_loopback or ip.is_link_local
             or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
+
+
+def _host_resolves_internal(h: str) -> bool:
+    """True if `h` is an internal literal OR resolves (DNS) to any internal
+    address. A redirect target is a hostname as often as a literal; a name that
+    points at an internal service (`internal.attacker.example` -> 10.0.0.1) is
+    the same SSRF hole as a loopback literal, so check the resolved address too.
+    A name that does not resolve is not internal (the connection would fail
+    anyway). Best-effort: a rebind between this check and the connect is a
+    narrower residual than the literal bypass this closes.
+    """
+    if _is_internal_literal(h):
+        return True
+    bare = (h or "").split("%")[0].strip("[]")
+    try:
+        infos = socket.getaddrinfo(bare, None)
+    except (OSError, UnicodeError):
+        return False
+    return any(_is_internal_literal(info[4][0]) for info in infos)
 
 
 def http_get(host: str, port: int, path: str, timeout: float,
@@ -845,7 +880,7 @@ def http_get(host: str, port: int, path: str, timeout: float,
                 # A hostile target must not steer the scanner at internal
                 # services via a redirect: refuse a hop to a local/private
                 # literal unless the original target was itself one.
-                if _is_internal_literal(nxt) and not _is_internal_literal(host):
+                if _host_resolves_internal(nxt) and not _host_resolves_internal(host):
                     result["status"] = "ERROR: redirect to internal address refused"
                     result["redirects"] = redirects
                     result["final_host"] = cur_host
@@ -1228,6 +1263,59 @@ def detect_interception(cert: dict, block: dict | None = None) -> dict | None:
     return None
 
 
+# Well-known PUBLIC trust-program CAs, by a distinctive issuer substring. The
+# inverse of the inspection list: a leaf whose issuer matches NONE of these,
+# yet whose chain verified against the LOCAL store, did not come from a public
+# CA — the tell of a TLS-inspection middlebox re-signing the connection (or a
+# private-PKI host). Curated, not exhaustive: an obscure but genuinely public
+# regional CA that is missing here yields a soft "verify the issuer" caveat, not
+# a false accusation. Lowercase; matched as a substring of "<issuer_org>
+# <issuer_cn>".
+_PUBLIC_CA_MARKERS = (
+    "digicert", "let's encrypt", "lets encrypt", "isrg", "sectigo", "comodo",
+    "globalsign", "godaddy", "starfield", "google trust services", "gts ca",
+    "amazon", "microsoft", "entrust", "actalis", "certainly", "ssl.com",
+    "buypass", "zerossl", "identrust", "geotrust", "thawte", "rapidssl",
+    "usertrust", "cloudflare", "apple public", "trustwave", "quovadis",
+    "secom trust", "d-trust", "swisssign", "harica", "certum", "e-tugra",
+    "telia", "gandi", "wotrus", "certigna", "gdca", "cfca", "firmaprofesional",
+    "camerfirma", "verisign", "network solutions",
+    "t-telesec", "telekom security", "deutsche telekom",
+)
+
+
+def pin_trust_warning(cert: dict, chain_verified) -> str | None:
+    """Soft caveat: the leaf's issuer is not a recognized public CA on a chain
+    that verified LOCALLY — the generic tell of TLS inspection that the fixed
+    vendor list (:data:`_INSPECTION_CA_ISSUERS`) misses for an unlisted corporate
+    or container gateway. The SPKI pin and certificate then describe the
+    re-signer, not the host, so the headline pin is silently wrong.
+
+    This is NOT an interception verdict and never changes the vendor attribution
+    (a transparent proxy forwards the real site's headers, so a header/netblock
+    verdict may still be correct) — it only flags the cert/pin as unverifiable
+    against a public trust anchor so a consumer checks the issuer before pinning.
+    Returns None for: an unverified/self-signed chain (a separate, already-shown
+    signal), a known inspection vendor (the hard path owns it), or a public-CA
+    issuer.
+    """
+    if chain_verified is not True:
+        return None
+    issuer = f"{cert.get('issuer_org') or ''} {cert.get('issuer') or ''}".strip().lower()
+    subject = f"{cert.get('subject_org') or ''} {cert.get('subject') or ''}".strip().lower()
+    if not issuer or issuer == subject:        # self-signed leaf is not a re-sign
+        return None
+    if any(ca in issuer for ca in _INSPECTION_CA_ISSUERS):
+        return None                            # detect_interception already owns this
+    if any(ca in issuer for ca in _PUBLIC_CA_MARKERS):
+        return None
+    name = cert.get("issuer_org") or cert.get("issuer") or "?"
+    return (f"issuer {name!r} is not a recognized public CA; the chain verified "
+            "only against the local trust store, so this connection may be "
+            "TLS-inspected — the SPKI pin and certificate may belong to a "
+            "middlebox, not the host. Verify the issuer before pinning.")
+
+
 def match_block_page(title: str, head_text: str, body_text: str, status: str) -> dict | None:
     """Match a WAF block page by its <title> / body markers.
 
@@ -1583,6 +1671,14 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
         intercept = detect_interception(cert or {}, result.pop("_intercept_page", None))
         if intercept:
             result["interception"] = intercept
+        elif cert:
+            # Generic interception tell the fixed vendor list misses: a chain that
+            # verified locally but whose issuer is not a public CA. A soft caveat
+            # on the pin (does not suppress the vendor verdict), so an unlisted
+            # corporate/container gateway no longer yields a silently-wrong pin.
+            _pw = pin_trust_warning(cert, result.get("chain_verified"))
+            if _pw:
+                result["pin_caveat"] = _pw
         if verify:
             blk = verify_block(host, port, timeout)
             if blk:

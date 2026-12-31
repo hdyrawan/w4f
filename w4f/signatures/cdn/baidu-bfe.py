@@ -9,4 +9,4 @@ Observed on Baidu's own properties.
 
 VENDOR = {'name': 'baidu-bfe', 'deployment': 'cloud',
  'headers': {'server': r'bfe(?:/|$)'},
- 'cname': r'shifen\.com$'}
+ 'cname': r'(?:^|[\s.])shifen\.com(?:\s|$)'}

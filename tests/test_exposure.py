@@ -62,6 +62,43 @@ def test_unknown_on_error_or_no_ip():
     assert _state(headers={}, ips=[], error="DNS did not resolve") == EXP.UNKNOWN
 
 
+def test_errored_host_with_ips_is_unknown_not_direct():
+    # A host that RESOLVED but then errored (refused/timeout/TLS failure) must be
+    # UNKNOWN, never DIRECT — it never answered, so "traffic reaches it directly"
+    # would be a lie, and a transient timeout must not read as a protection change.
+    out = EXP.assess(_host(headers={}, ips=["203.0.113.9"], error="Connection refused"))
+    assert out["exposure"] == EXP.UNKNOWN
+    assert "did not respond" in out["reason"]
+
+
+def test_errored_host_with_verify_block_page_stays_protected():
+    # A silent WAF (AWS-WAF behind CloudFront) answers --verify with its block
+    # page even if the passive GET also errored. The block demonstrably filtered
+    # the probe, so the host is PROTECTED — a flaky GET must not erase that.
+    r = _host(headers={}, ips=["203.0.113.9"], error="Connection reset")
+    r["attribution"] = {"state": "ERROR", "vendor": None, "role": None, "basis": []}
+    r["block"] = {"vendor": "aws-waf", "source": "verify", "interception": False}
+    out = EXP.assess(r)
+    assert out["exposure"] == EXP.PROTECTED
+    assert out["edge"] == "aws-waf"
+    assert "block-page (verify)" in out.get("confirmed_by", "")
+    # an INTERCEPTION block (a box on our path, not the host's WAF) does NOT rescue it
+    r["block"] = {"vendor": "fortinet", "source": "verify", "interception": True}
+    assert EXP.assess(r)["exposure"] == EXP.UNKNOWN
+
+
+def test_ambiguous_edge_reason_names_rivals_not_none():
+    # AMBIGUOUS attribution leaves vendor=None; the reason must name the tied
+    # candidates, never render "None has no published ranges".
+    r = _host(headers={"server": "zzz"}, ips=["203.0.113.9"])
+    r["attribution"] = {"state": "AMBIGUOUS", "vendor": None, "role": "edge",
+                        "basis": [], "candidates": [{"vendor": "fastly"}, {"vendor": "akamai"}]}
+    out = EXP.assess(r)
+    assert out["exposure"] == EXP.EDGE_UNVERIFIED
+    assert "None" not in out["reason"]
+    assert "fastly" in out["reason"] and "akamai" in out["reason"]
+
+
 def test_sibling_names_from_cert_san_passively():
     r = _host(cert={"san": ["www.example.com", "api.example.com", "*.internal.example.com"]})
     assert EXP.sibling_names(r) == ["api.example.com", "internal.example.com"]
@@ -89,6 +126,20 @@ def test_cross_host_grouping_does_flag_true_siblings():
     b = _host(headers={"server": "nginx"}, ips=["203.0.113.9"]); b["host"] = "vpn.bank.co.id"
     EXP.annotate([a, b])
     assert b["exposure"]["inconsistent"] and "www.bank.co.id" in b["exposure"]["protected_siblings"]
+
+
+def test_ip_literals_are_never_siblings():
+    # 104.18.0.1 and 45.33.0.1 must NOT group just because both end ".0.1";
+    # the two-label fallback would otherwise key both on "0.1" and let one mark
+    # the other INCONSISTENT when scanning an IP list.
+    assert EXP.registrable_domain("104.18.0.1") == "104.18.0.1"
+    assert EXP.registrable_domain("45.33.0.1") == "45.33.0.1"
+    assert EXP.registrable_domain("104.18.0.1") != EXP.registrable_domain("45.33.0.1")
+    assert EXP.registrable_domain("2001:db8::1") == "2001:db8::1"
+    a = _host(headers=CF_HDRS, ips=[CF_IP]); a["host"] = "104.18.0.1"
+    b = _host(headers={"server": "nginx"}, ips=["45.33.0.1"]); b["host"] = "45.33.0.1"
+    EXP.annotate([a, b])
+    assert not b["exposure"].get("inconsistent")
 
 
 def test_ipv6_only_host_vs_ipv4_only_vendor_is_not_exposed():

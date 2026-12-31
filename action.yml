@@ -35,7 +35,7 @@ inputs:
     required: false
     default: ""
   version:
-    description: "w4f version specifier to install, e.g. '==0.30.4'. Empty installs the latest release."
+    description: "w4f version specifier to install, e.g. '==0.30.4' or '>=0.36'. Empty installs the version this action tag was released with (the baked pin), so pinning the action pins the tool; set a specifier to override (e.g. '' via a different tag, or a range to track newer)."
     required: false
     default: ""
   extras:
@@ -43,7 +43,7 @@ inputs:
     required: false
     default: "full"
   soft-fail:
-    description: "If 'true', a completed scan always exits 0 (still writes SARIF and sets the exit-code output) so findings don't fail the job — pair it with an always() SARIF upload and re-assert the gate downstream. A setup error (no target, install failure) still exits non-zero."
+    description: "If 'true', a completed scan suppresses the FINDING codes (1 host errored, 3 baseline regression, 4 fail-on hit) and exits 0 (still writes SARIF and sets the exit-code output) so findings don't fail the job — pair it with an always() SARIF upload and re-assert the gate downstream. A usage error (exit 2: a mistyped --fail-on condition, an unusable --baseline) and a setup error (no target, install failure) still exit non-zero, so a misconfigured gate is never silently swallowed."
     required: false
     default: "false"
 
@@ -63,14 +63,20 @@ runs:
       env:
         W4F_VERSION: ${{ inputs.version }}
         W4F_EXTRAS: ${{ inputs.extras }}
+        # Baked default so pinning the ACTION pins the TOOL: with no `version`
+        # input, `uses: hdyrawan/w4f@vX.Y.Z` installs w4f ==X.Y.Z, not whatever
+        # is latest on PyPI. Kept in step with __version__ by
+        # tests/test_readme_consistency.py. Override `version` to track another.
+        W4F_PINNED: "==0.36.0"
       run: |
         set -euo pipefail
         # Build the pip spec from env (inputs are bound via env:, never templated
         # into this script — GitHub parses an action-expression even in a comment).
+        ver="${W4F_VERSION:-$W4F_PINNED}"
         if [ -n "$W4F_EXTRAS" ]; then
-          spec="w4f[${W4F_EXTRAS}]${W4F_VERSION}"
+          spec="w4f[${W4F_EXTRAS}]${ver}"
         else
-          spec="w4f${W4F_VERSION}"
+          spec="w4f${ver}"
         fi
         echo "Installing: $spec"
         # pipx is preinstalled on GitHub-hosted runners and sidesteps PEP 668.
@@ -133,8 +139,12 @@ runs:
           echo "sarif-file=$W4F_SARIF"
           echo "exit-code=$code"
         } >> "$GITHUB_OUTPUT"
-        echo "**w4f** exited with code \`$code\` (0 clean · 1 host errored · 3 baseline regression · 4 fail-on hit)." >> "$GITHUB_STEP_SUMMARY"
-        if [ "$W4F_SOFT_FAIL" = "true" ]; then
+        echo "**w4f** exited with code \`$code\` (0 clean · 1 host errored · 2 usage error · 3 baseline regression · 4 fail-on hit)." >> "$GITHUB_STEP_SUMMARY"
+        # soft-fail suppresses FINDING codes (1/3/4) so a finding doesn't break
+        # the build — but NOT a usage error (exit 2: a mistyped --fail-on
+        # condition, an unusable --baseline). A misconfigured gate is not a
+        # finding; swallowing it would let the gate silently never run.
+        if [ "$W4F_SOFT_FAIL" = "true" ] && [ "$code" != "2" ]; then
           exit 0
         fi
         exit $code

@@ -307,7 +307,12 @@ def _risk_rank(r: dict) -> int:
 # reads an already-collected field (no new detection, no extra probe). `error`
 # is intentionally absent -- a failed host already forces exit 1.
 _FAIL_ON_CHECKS = {
-    "origin-exposed": lambda r: (r.get("exposure") or {}).get("exposure") == "ORIGIN_EXPOSED",
+    # Fires on BOTH a raw-origin ORIGIN_EXPOSED verdict AND the mixed-A-record
+    # bypass: a host that is PROTECTED on its edge IP but leaves a raw origin in
+    # the SAME A-record (exposure.origin_candidates) is a direct CDN bypass the
+    # reports flag as critical, so a CI gate on "origin-exposed" must catch it too.
+    "origin-exposed": lambda r: (r.get("exposure") or {}).get("exposure") == "ORIGIN_EXPOSED"
+                                or bool((r.get("exposure") or {}).get("origin_candidates")),
     "cert-expired":   lambda r: r.get("cert_health") == "expired",
     "cert-expiring":  lambda r: r.get("cert_health") == "expiring",
     "cert-weak":      lambda r: bool(r.get("cert_weak")),
@@ -517,6 +522,29 @@ def main(argv: list[str] | None = None) -> int:
                       "evaluated without 'cryptography' (certificates are not "
                       "parsed; install w4f[full]); the other conditions still "
                       "apply", file=sys.stderr)
+    # --baseline is a CI gate. If it points at a file that is missing,
+    # unparseable, or the wrong shape, the regression diff cannot run — and a
+    # silent exit 0 would GREEN-PASS a gate that never evaluated. Validate it up
+    # front and fail closed (exit 2), the same discipline as the blind cert gate
+    # above. A genuine first run has no baseline yet: capture one with --json and
+    # gate on later runs, or guard the flag in the workflow — don't point
+    # --baseline at nothing and rely on a pass.
+    baseline_old = None
+    if args.baseline:
+        try:
+            with open(args.baseline, encoding="utf-8") as f:
+                baseline_old = json.load(f)
+        except OSError as e:
+            ap.error(f"--baseline {args.baseline!r} cannot be read ({e}); a CI gate "
+                     "must not pass silently when its baseline is missing")
+        except ValueError as e:
+            ap.error(f"--baseline {args.baseline!r} is not valid JSON ({e}); capture "
+                     "it with a prior --json run")
+        if not isinstance(baseline_old, list):
+            ap.error(f"--baseline {args.baseline!r} is a JSON "
+                     f"{type(baseline_old).__name__}, but a baseline is the array a "
+                     "prior --json run writes")
+
     for flag, val in (("--path", args.path), ("--ws", args.ws)):
         if val and (not val.startswith("/") or any(
                 ord(c) <= 0x20 or ord(c) == 0x7F for c in val)):
@@ -647,13 +675,7 @@ def main(argv: list[str] | None = None) -> int:
     baseline_regressions = False
     baseline_reg_count = None
     if args.baseline:
-        try:
-            with open(args.baseline, encoding="utf-8") as f:
-                old = json.load(f)
-        except (OSError, ValueError) as e:
-            print(f"warning: --baseline {args.baseline!r} not read ({e}); "
-                  f"skipping diff", file=sys.stderr)
-            old = None
+        old = baseline_old  # validated up front: a usable list, or we exited 2
         if isinstance(old, list):
             from w4f import diff as _diff
             from w4f.report import fmt_diff

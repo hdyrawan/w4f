@@ -133,7 +133,12 @@ def _row(label: str, value: str) -> str:
 def _row2(label: str, value: str) -> str:
     """Indented label/value row for the triage block — the 2-space indent plus
     an 8-wide label keeps values in the same column as :func:`_row`."""
-    return f"  {label:<8}{value}"
+    # A label that fills (or exceeds) the 8-wide field gets no padding space, so
+    # an 8-char label like "EXPOSURE" would butt against the value
+    # ("EXPOSUREPROTECTED"). Guarantee a single separator in that case; only the
+    # full-width label shifts one column, which is invisible next to the misread.
+    sep = "" if len(label) < 8 else " "
+    return f"  {label:<8}{sep}{value}"
 
 
 # Signal-category abbreviations for the "basis" cell. WHAT a verdict rests on
@@ -301,6 +306,8 @@ def fmt_block(r: dict) -> str:
         lines.append(_row("!cert", _wrap("WEAK CRYPTO: " + "; ".join(r["cert_weak"]), _CRIT)))
     if cert.get("spki_sha256"):
         lines.append(_row("  spki", cert.get("spki_sha256")))
+        if r.get("pin_caveat"):
+            lines.append(_row("", _wrap("UNVERIFIED PIN — " + r["pin_caveat"], _YELLOW)))
     if r.get("ws"):
         ws = r["ws"]
         if ws.get("upgrade_supported"):
@@ -436,6 +443,8 @@ def _flag_tokens(r: dict) -> list[tuple[str, str]]:
         out.append((f"ERR {r['error']}".rstrip(), _CRIT))
     if r.get("interception"):
         out.append(("INTERCEPTED", _CRIT))
+    if r.get("pin_caveat"):
+        out.append(("UNVERIFIED-PIN", _YELLOW))
     if r.get("cert_mismatch"):
         out.append(("CERT-MISMATCH", _CRIT))
     _ch = r.get("cert_health")
@@ -1111,6 +1120,8 @@ def _fmt_md_block(r: dict) -> str:
         lines.append(f"- **INTERCEPTED** by {_md(r['interception'].get('by', '?'))}: "
                      f"certificate, SPKI pin and any block page below describe "
                      f"that middlebox, NOT this host")
+    if r.get("pin_caveat"):
+        lines.append(f"- **UNVERIFIED PIN**: {_md(r['pin_caveat'])}")
     res = r.get("resolved") or {}
     tls = r.get("tls") or {}
     cert = tls.get("cert") or {}

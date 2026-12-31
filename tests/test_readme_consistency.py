@@ -48,3 +48,15 @@ def test_action_pin_matches_current_version():
                 f"{where} pins the Action at v{pin} but __version__ is {__version__}"
             )
     assert seen_any, "no pinned Action version found to check"
+
+
+def test_action_baked_pin_matches_current_version():
+    # action.yml bakes W4F_PINNED so that pinning the action tag pins the tool
+    # (empty `version` input installs ==__version__, not latest). It must track
+    # __version__ or a tag-pinned run would silently install a different release.
+    action = (ROOT / "action.yml").read_text()
+    m = re.search(r'W4F_PINNED:\s*"==([0-9]+\.[0-9]+\.[0-9]+)"', action)
+    assert m, "action.yml no longer bakes W4F_PINNED in the expected form"
+    assert m.group(1) == __version__, (
+        f"action.yml bakes w4f =={m.group(1)} but __version__ is {__version__}"
+    )
