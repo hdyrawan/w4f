@@ -34,6 +34,13 @@ def _all_regexes():
             for item in meta.get(f) or []:
                 if isinstance(item, str):
                     yield name, f, item
+        # block-page matcher: only `title` is a regex (body/head markers are
+        # plain substring checks), and it runs over the attacker-controlled
+        # <title> under --verify, so it is in scope for the same ReDoS guard.
+        blk = meta.get("block")
+        for rule in (blk if isinstance(blk, list) else [blk] if blk else []):
+            if isinstance(rule, dict) and isinstance(rule.get("title"), str):
+                yield name, "block:title", rule["title"]
 
 
 # inputs crafted to provoke backtracking: long runs that ALMOST satisfy a
