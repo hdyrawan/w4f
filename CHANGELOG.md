@@ -5,6 +5,41 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.30.2] — 2026-12-31
+
+### Fixed
+- **A WAF-protected host no longer reads UNKNOWN because its distinctive
+  evidence lived on a `product_of` child.** The range-mismatch calibration
+  (which reports UNKNOWN when a complete-ranges CDN is claimed only by a generic
+  `Server:` header on an IP outside its published ranges) is computed per-vendor,
+  and `_split_related` hides a product_of child (`cloudflare-waf` under
+  `cloudflare`, `fastly-waf` under `fastly`). So when the distinctive marker lived
+  on the child (`cf-waf-rule-id`, `cf-mitigated`, `__cf_bm` — unique to Cloudflare,
+  never generic), a real Cloudflare-WAF edge on a BYOIP address was reported
+  UNKNOWN / `header_mismatch` and looked unprotected. The calibration now sees the
+  child: a present, non-contradicted product_of child confirms the edge (its
+  markers are distinctive by construction), exactly the operational evidence
+  trap #10 says disarms the calibration. A bare `Server:` header with no
+  distinctive evidence anywhere still correctly reads UNKNOWN. Found by an
+  adversarial engine review; 4 regression tests + a benchmark case.
+- **Certificate rendering no longer crashes on a non-numeric `days_remaining`.**
+  `cert_health()` compared `days_remaining` to 0 with no numeric guard and the
+  SARIF cert message took `abs()` of it, so a reloaded or cross-version result
+  carrying a non-numeric value raised `TypeError` at render time (reachable
+  through the report fallback that recomputes cert health, and the SARIF export).
+  Both now coerce/guard the value — a numeric string like `"45"` still yields a
+  real verdict; a non-numeric value or NaN/Inf reads as unknown and drops the day
+  count — upholding the module's "never raise at render time" contract that
+  `cert_weak_crypto` already honours for `key_size`.
+
+### Changed
+- Signature-table audit hygiene (no detection change): removed a subsumed akamai
+  `ak_bmsc`/`E3D` cookie rule and a redundant `96.7.0.0/16` netblock (already
+  inside `96.6.0.0/15`), populated `attribution["layers"]` on the weak-close
+  UNKNOWN return (origin layers were dropped from that output path), and added
+  permanent regression guards against cross-vendor netblock overlap and
+  request-direction header signatures.
+
 ## [0.30.1] — 2026-12-31
 
 ### Fixed
