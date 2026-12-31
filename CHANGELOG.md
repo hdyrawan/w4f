@@ -76,6 +76,15 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
   records the host actually probed. Not an SSRF leak (the internal-redirect guard runs
   before the advance and was verified sound against the full bypass-vector set); found
   by an SSRF/redirect-guard hunt; regression-tested.
+- **Repeated response headers were last-wins, silently dropping a vendor marker.**
+  The HTTP parser collected only `Set-Cookie` as a list; every other repeated header
+  overwrote (last line wins). But `Via`/`X-Cache`/`Cache-Status` are append-per-hop,
+  so a Google-Cloud/CloudFront/etc. host behind another proxy — `Via: 1.1 google`
+  then `Via: 1.1 varnish` — lost the vendor's own line and went undetected (a silent
+  false negative; `via` is a signal for 10 vendors, `x-cache` for 3). Repeated headers
+  are now combined by comma per RFC 7230 §3.2.2 (Set-Cookie still excepted, stays a
+  list) — the form these vendors' regexes already expect. Found by a matching-engine
+  hunt; regression-tested.
 - **Platform-hosted sites confirmed by their carrier edge are PROTECTED, not
   "spoofable"** *(staged — requires live validation before release; see note
   above)*. A platform that carries a `server:` header (Netlify, Vercel,

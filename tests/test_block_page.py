@@ -189,6 +189,26 @@ class TestParseHttpResponse:
         assert p["headers"]["x-custom"] == "a:b"
         assert p["set-cookie-list"] == ["a=1; Path=/", "b=2"]
 
+    def test_repeated_headers_comma_joined_not_last_wins(self):
+        # RFC 7230 §3.2.2: repeated header fields combine by comma (except
+        # Set-Cookie). A plain last-wins drops a vendor marker a downstream proxy
+        # appended as its own line (Via/X-Cache/Cache-Status are append-per-hop),
+        # a silent false negative. Set-Cookie must still stay a list, not join.
+        from w4f.scanner import fingerprint
+        data = (
+            b"HTTP/1.1 200 OK\r\n"
+            b"Via: 1.1 google\r\n"
+            b"Via: 1.1 varnish\r\n"
+            b"Set-Cookie: a=1\r\n"
+            b"Set-Cookie: b=2\r\n\r\n"
+        )
+        p = parse_http_response(data)
+        assert p["headers"]["via"] == "1.1 google, 1.1 varnish"   # joined, not "1.1 varnish"
+        assert p["set-cookie-list"] == ["a=1", "b=2"]             # cookies still a list
+        # the recovered marker makes the via-keyed vendor matchable again
+        r = {"tls": {"http": p}, "ips": ["203.0.113.9"]}
+        assert "google-cloud" in [m["vendor"] for m in fingerprint(r)]
+
     def test_empty_data(self):
         p = parse_http_response(b"")
         assert p["status"] == ""

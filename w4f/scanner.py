@@ -1373,7 +1373,15 @@ def parse_http_response(data: bytes) -> dict:
             if k == "set-cookie":
                 set_cookie_list.append(v)
             else:
-                headers[k] = v
+                # Repeated header fields are combined by comma, per RFC 7230
+                # §3.2.2 — the ONLY exception is Set-Cookie (handled above). A
+                # plain last-wins would silently drop a vendor marker that a
+                # downstream proxy appended as its own line: `Via`/`X-Cache`/
+                # `Cache-Status` are append-per-hop, so e.g. `Via: 1.1 google`
+                # followed by `Via: 1.1 varnish` would lose the google marker.
+                # The vendor regexes for these fields already expect the joined
+                # form (e.g. google-cloud's `(?:^|,\s*)1\.1 google(?:,|$)`).
+                headers[k] = v if k not in headers else headers[k] + ", " + v
     head_text = head.decode("latin-1", "replace").lower()
     body_lower = body[:65536].decode("latin-1", "replace").lower()
     # extract the title from the ORIGINAL body (case preserved, for display)
