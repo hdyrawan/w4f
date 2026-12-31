@@ -80,6 +80,29 @@ These keys appear only when they apply, so read them with `.get()` in Python:
 | `interception` | a TLS inspection device on the scanner's network answered |
 | `evidence_split` | a redirect led to another host, so the DNS and HTTP evidence describe different hosts |
 
+### Stable fields (the contract CI relies on)
+
+A pipeline — the [GitHub Action](../README.md#continuous-integration), a SARIF
+consumer, or `--fail-on` — can depend on these fields being present on every
+record (including errored hosts) and drawn from a fixed set. They are guarded by
+a test so a refactor can't silently change them:
+
+| Field | Always present | Domain |
+|---|---|---|
+| `host`, `hostport`, `port` | yes | string / string / int |
+| `error` | yes | string, or `null` |
+| `attribution.state` | yes | `ATTRIBUTED`, `AMBIGUOUS`, `UNKNOWN`, `INTERCEPTED`, `ERROR` |
+| `attribution.vendor` | yes | string, or `null` |
+| `attribution.score` / `.role` / `.basis` | yes | int / `edge`\|`origin`\|… / list |
+| `exposure.exposure` | yes | `PROTECTED`, `ORIGIN_EXPOSED`, `EDGE_UNVERIFIED`, `DIRECT`, `UNKNOWN` |
+| `cert_health` | when a certificate was read | `expired`, `expiring`, `ok` (absent → treat as `null`) |
+
+Everything else is additive — new keys may appear in a later version, so parse
+defensively (`.get()`) and don't assume the set is closed. `cert_health` is the
+one field above that can be absent (a host whose TLS never completed has no
+certificate to assess); every `--fail-on` cert check treats absent as "no
+finding".
+
 ## Certificate coverage
 
 `cert_mismatch` is set when the presented TLS certificate does not vouch for the
