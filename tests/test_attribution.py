@@ -489,3 +489,44 @@ class TestEvidenceConflicts:
                                  _match("cloudflare", 7, ["headers"])]))
         assert att["state"] == ATT.STATE_UNKNOWN
         assert att["vendor"] is None
+
+
+class TestRangeMismatchProductChild:
+    """The range-mismatch calibration (trap #10) must NOT fire when a product_of
+    CHILD of the edge confirms it with its own distinctive markers, even though
+    the parent's own match rests on the generic `server` header. Reproduces the
+    'a Cloudflare-WAF-protected BYOIP host read UNKNOWN / looked unprotected' bug.
+    Runs the real fingerprint() so ranges_contradict is computed authentically."""
+
+    @staticmethod
+    def _pipe(headers):
+        # 9.9.9.9 is outside every Cloudflare published range (a BYOIP stand-in)
+        r = _result(headers=headers, ips=["9.9.9.9"])
+        r["verdict"] = fingerprint(r)
+        return attribute(r)
+
+    def test_product_child_distinctive_header_disarms_calibration(self):
+        att = self._pipe({"server": "cloudflare", "cf-waf-rule-id": "100021"})
+        assert att["state"] == ATT.STATE_ATTRIBUTED
+        assert att["vendor"] == "cloudflare"
+        assert att.get("header_mismatch") is None
+        assert "cloudflare-waf" in {c["vendor"] for c in att.get("related", [])}
+
+    def test_product_child_distinctive_cookie_disarms_calibration(self):
+        att = self._pipe({"server": "cloudflare", "cf-mitigated": "challenge"})
+        assert att["state"] == ATT.STATE_ATTRIBUTED
+        assert att["vendor"] == "cloudflare"
+
+    def test_base_distinctive_header_still_attributes(self):
+        # control: distinctive evidence on the BASE vendor was already fine
+        att = self._pipe({"server": "cloudflare", "cf-ray": "abc-CGK"})
+        assert att["state"] == ATT.STATE_ATTRIBUTED
+        assert att["vendor"] == "cloudflare"
+
+    def test_generic_server_alone_still_unknown(self):
+        # the calibration MUST still fire with no distinctive evidence anywhere:
+        # a bare `server: cloudflare` on an out-of-range IP is unconfirmable
+        att = self._pipe({"server": "cloudflare"})
+        assert att["state"] == ATT.STATE_UNKNOWN
+        assert att["vendor"] is None
+        assert att.get("header_mismatch") == "cloudflare"

@@ -368,6 +368,9 @@ def attribute(result: dict) -> dict:
             and weight(edges[0]) - weight(edges[1]) <= AMBIGUITY_MARGIN):
         attribution["state"] = STATE_UNKNOWN
         attribution["candidates"] = edges
+        # a recognised origin under the (unresolved) edge is still a LAYER of the
+        # stack, not a rival; surface it rather than dropping it on this return
+        attribution["layers"] = [c for c in rest if c["role"] == "origin"]
         for cand in edges:
             cand["evidence"] = evidence_for(by_vendor.get(cand["vendor"], {}))
         return attribution
@@ -387,8 +390,25 @@ def attribute(result: dict) -> dict:
     _origin_explains = any(
         c["role"] == "origin" and (set(c.get("basis") or []) & _ORIGIN_HARD)
         for c in candidates)
+    # ...or when a product_of CHILD of this edge confirms it. A child
+    # (cloudflare-waf under cloudflare, fastly-waf under fastly) matches ONLY on
+    # the edge's own DISTINCTIVE markers (cf-waf-rule-id, __cf_bm, cf-mitigated,
+    # …) — never the generic `server` string — so its presence IS the
+    # distinctive operational evidence trap #10 says disarms this calibration on
+    # a BYOIP / partner-network edge. The flag is computed per-vendor in
+    # fingerprint() and _split_related hides the child in `related`, so the child
+    # is invisible to the parent's flag; look for it here. A child that is itself
+    # range-contradicted (rested on a generic header) does not count.
+    from w4f.vendors import VENDORS as _V
+
+    def _parents(vendor: str) -> set:
+        rel = (_V.get(vendor) or {}).get("product_of")
+        return {rel} if isinstance(rel, str) else set(rel or ())
+    _confirmed_by_product = any(
+        primary["vendor"] in _parents(c["vendor"]) and not c.get("ranges_contradict")
+        for c in related)
     if (primary.get("ranges_contradict") and primary["role"] == "edge"
-            and not _origin_explains):
+            and not _origin_explains and not _confirmed_by_product):
         attribution["state"] = STATE_UNKNOWN
         attribution["header_mismatch"] = primary["vendor"]
         primary["evidence"] = evidence_for(by_vendor.get(primary["vendor"], {}))
