@@ -62,6 +62,42 @@ def test_all_netblocks_valid():
         assert len(vendor_nets(name)) == len(rules.get("nets", []))
 
 
+def test_no_cross_vendor_netblock_overlap():
+    # AGENTS.md trap #8: a netblock must have NO cross-vendor overlap. A host in
+    # two vendors' ranges would collide on the strongest signal (netblock, the
+    # weight-30 category) and attribute ambiguously or wrongly. This enforces the
+    # gate automatically so a future bad `nets` entry can't slip in.
+    nets = [(name, n) for name in VENDORS for n in vendor_nets(name)]
+    overlaps = []
+    for i in range(len(nets)):
+        a_name, a = nets[i]
+        for j in range(i + 1, len(nets)):
+            b_name, b = nets[j]
+            if a_name != b_name and a.version == b.version and a.overlaps(b):
+                overlaps.append(f"{a_name} {a} <-> {b_name} {b}")
+    assert not overlaps, "cross-vendor netblock overlap(s): " + "; ".join(overlaps)
+
+
+def test_no_request_direction_header_signatures():
+    # A signature keying on a REQUEST-direction header (added client->edge or
+    # edge->origin) is a dead "ships but never fires" rule: w4f parses only the
+    # RESPONSE to its GET. This is the zen-host class (removed in the OCI-WAF
+    # work). Guard every signature's header keys against the known set.
+    request_only = {
+        "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto",
+        "x-forwarded-port", "x-forwarded-server", "x-forwarded-scheme",
+        "x-real-ip", "forwarded", "true-client-ip", "cf-connecting-ip",
+        "x-client-ip", "zen-host", "x-original-url", "x-rewrite-url",
+        "proxy-authorization", "incap-client-ip",
+    }
+    bad = []
+    for name, rules in VENDORS.items():
+        for h in (rules.get("headers") or {}):
+            if h.rstrip("*").lower() in request_only:
+                bad.append(f"{name}: {h!r}")
+    assert not bad, "request-direction header signature(s) never match a response: " + "; ".join(bad)
+
+
 def test_no_duplicate_vendor_names():
     assert len(VENDORS) == len(set(VENDORS))
 
