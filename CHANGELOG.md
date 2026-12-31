@@ -23,6 +23,18 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
 > EDGE_UNVERIFIED → PROTECTED, and NO host moves to a *less*-exposed state than it
 > truly warrants. They are separable commits — defer or drop to ship the rest.
 
+### Removed
+- **`naxsi` signature (dead rule).** It keyed on `server: naxsi` and
+  `x-data-origin: naxsi`, but NAXSI emits neither — verified against its source:
+  `x-data-origin` occurs nowhere in the tree, NAXSI writes no client response
+  headers, and nothing sets `Server: naxsi`. Its block is an nginx *internal*
+  redirect to an admin-themed page (the docs recommend marking it `internal` to
+  prevent WAF pre-detection), so NAXSI has no distinctive default artifact on a
+  passive GET and is not passively detectable by w4f's model. The rule therefore
+  never fired on a real deployment (zero false positives, but also zero true
+  positives — it overstated coverage), and its markers are not primary-sourced.
+  Removed rather than left as dead weight; no honest passive replacement exists.
+
 ### Added
 - **BunkerWeb (`bunkerweb`).** The nginx-based self-hosted reverse-proxy WAF
   (ModSecurity + OWASP CRS default-on; on-prem class), added from scratch from
