@@ -249,7 +249,7 @@ w4f is built to run unattended. The GitHub Action wraps a scan, writes SARIF for
 code scanning, and gates the job on findings:
 
 ```yaml
-- uses: hdyrawan/w4f@v0.33.2          # or @main
+- uses: hdyrawan/w4f@v0.34.0          # or @main
   id: w4f
   with:
     target: |

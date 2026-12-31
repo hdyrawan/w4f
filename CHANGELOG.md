@@ -5,7 +5,7 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
-## [Unreleased]
+## [0.34.0] — 2026-12-31
 
 ### Added
 - **Oracle Cloud Infrastructure (`oracle-cloud`) origin coverage.** A host hosted
