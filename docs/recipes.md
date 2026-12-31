@@ -24,12 +24,22 @@ jq -r '.[] | select(.exposure.exposure == "ORIGIN_EXPOSED")
   | [.hostport, .attribution.vendor, (.ips[0])] | @tsv' out.json
 ```
 
+A host can be `PROTECTED` and still leak its origin — if a raw-origin IP sits
+in the same A-record as the real edge IP, that IP bypasses the edge. w4f flags it
+as an `origin_candidates` entry (`via: "rrset"`) on every run, no flag needed:
+
+```bash
+jq -r '.[] | .exposure.origin_candidates[]? | select(.via == "rrset")
+  | [.name, (.ips | join(","))] | @tsv' out.json
+```
+
 Add `--origins` to also chase leaked origins from each certificate's SAN
-siblings (DNS only, same-domain only):
+siblings (DNS only, same-domain only); they appear in the same
+`origin_candidates` list (SAN siblings have no `via` field):
 
 ```bash
 w4f --target-file scope.txt --origins --quiet --json out.json
-jq -r '.[] | .exposure.origin_candidates[]? | [.name, .ip] | @tsv' out.json
+jq -r '.[] | .exposure.origin_candidates[]? | [.name, (.ips | join(","))] | @tsv' out.json
 ```
 
 Or the inconsistently-protected ones — the apex is behind the WAF while a

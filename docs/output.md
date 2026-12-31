@@ -143,20 +143,30 @@ anything extra.
 `PROTECTED` while this host is `ORIGIN_EXPOSED` or `DIRECT`; `protected_siblings`
 names a few of them.
 
-With `--origins`, w4f resolves the certificate's SAN siblings that share the
-target's registrable domain (DNS only — the siblings are never fetched) and
-records any that resolve to a raw origin outside every known edge range:
+`origin_candidates` records raw-origin IPs that bypass the edge, from two
+sources. **Always** (no flag needed), if a host's own A-record holds a real edge
+IP *and* another IP outside every known edge range whose reverse DNS is a raw
+hosting origin — the classic "origin left in DNS next to the CDN" — that IP is
+recorded with `"via": "rrset"`. **With `--origins`**, w4f additionally resolves
+the certificate's SAN siblings that share the target's registrable domain (DNS
+only — the siblings are never fetched) and records any that resolve to a raw
+origin outside every edge range:
 
 ```json
 "origin_candidates": [
+  {"name": "www.example.com", "ips": ["203.0.113.50"], "via": "rrset",
+   "why": "a raw-origin IP shares this name's A-record with the edge, outside every edge range — reachable directly, bypassing it"},
   {"name": "api.example.com", "ips": ["203.0.113.9"],
    "why": "SAN sibling resolves outside any known edge range and its reverse DNS is a raw hosting origin"}
 ]
 ```
 
-This is a lead to verify, not a confirmed origin. A protected host can carry
-candidates — that is the headline case (the host is behind the WAF, but a
-sibling leaks the origin). An `origin_candidates` host also raises a
+Both require the same two-part evidence — outside every edge range **and** a raw
+hosting PTR — so a CDN's own BYOIP address (outside the published list but with no
+hosting PTR) is never accused. This is a lead to verify, not a confirmed origin. A
+`PROTECTED` host can carry candidates — that is the headline case (the host is
+behind the WAF, but its A-record or a sibling leaks the origin). An
+`origin_candidates` host also raises a
 `w4f/origin-candidate` SARIF finding. In `--csv` the state and the flag are the `exposure` and
 `inconsistent` columns; in `--sarif` an `ORIGIN_EXPOSED` host also raises a
 `w4f/origin-exposed` finding.
