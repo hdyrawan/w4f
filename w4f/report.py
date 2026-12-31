@@ -1249,7 +1249,10 @@ def _csv_safe(v):
         return v
     from w4f.scanner import sanitize_text
     v = sanitize_text(v)
-    if v[:1] in ("=", "+", "-", "@"):
+    # Check past any leading whitespace: sanitize_text folds a leading tab to a
+    # space, and some spreadsheet importers TRIM a cell before evaluating it, so
+    # " =cmd" (from "\t=cmd") is still a live formula. lstrip() before the test.
+    if v.lstrip()[:1] in ("=", "+", "-", "@"):
         return "'" + v
     return v
 

@@ -31,6 +31,15 @@ def test_csv_formula_injection_neutralised():
     assert "'=HYPERLINK" in out
 
 
+def test_csv_formula_injection_with_leading_whitespace_neutralised():
+    # sanitize_text folds a leading tab to a space; importers that trim-then-eval
+    # would still run " =cmd", so the formula guard must look past leading space.
+    from w4f.report import _csv_safe
+    assert _csv_safe("\t=HYPERLINK(1)").startswith("'")
+    assert _csv_safe("  @SUM(A1)").startswith("'")
+    assert not _csv_safe("normal value").startswith("'")
+
+
 def test_csv_nul_byte_does_not_abort_output():
     # A NUL (\x00) is unescapable by the stdlib csv writer in every quoting mode
     # ("need to escape, but no escapechar set"), so one host carrying one in any

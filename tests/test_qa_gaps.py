@@ -135,3 +135,29 @@ def test_match_block_page_edge_titles():
     got = match_block_page("ERROR: The request could not be satisfied",
                            "<title>ERROR</title>", body.lower(), "HTTP/1.1 403")
     assert got and got["vendor"] == "aws-waf"
+
+
+def test_degraded_mode_collects_ptr_via_gethostbyaddr(monkeypatch):
+    # Without dnspython the resolver previously collected NO PTR at all, silently
+    # disabling every ptr-only origin signature and the origin-PTR exposure
+    # heuristic. A socket.gethostbyaddr fallback restores it.
+    import socket
+    import w4f.scanner as sc
+    monkeypatch.setattr(sc, "HAVE_DNS", False)
+
+    def gai(host, *a, **k):
+        canon = host if k.get("flags") == socket.AI_CANONNAME else ""
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, canon, ("203.0.113.50", 0))]
+
+    monkeypatch.setattr(sc.socket, "getaddrinfo", gai)
+    monkeypatch.setattr(sc.socket, "gethostbyaddr",
+                        lambda ip: ("ec2-203-0-113-50.compute-1.amazonaws.com", [], [ip]))
+    out = resolve("host.example")
+    assert out["ptr"] == ["ec2-203-0-113-50.compute-1.amazonaws.com"]
+    assert out["ptr_by_ip"]["203.0.113.50"] == ["ec2-203-0-113-50.compute-1.amazonaws.com"]
+    # a reverse zone with no PTR (raises) and one that echoes the IP both yield nothing
+    monkeypatch.setattr(sc.socket, "gethostbyaddr",
+                        lambda ip: (_ for _ in ()).throw(socket.herror("no PTR")))
+    assert resolve("host.example")["ptr"] == []
+    monkeypatch.setattr(sc.socket, "gethostbyaddr", lambda ip: (ip, [], [ip]))
+    assert resolve("host.example")["ptr"] == []

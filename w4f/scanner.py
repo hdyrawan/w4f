@@ -351,6 +351,25 @@ def resolve(host: str) -> dict:
         except Exception as e:
             log.debug("getaddrinfo failed for %s: %s", host, e)
             dns_fail = e
+        # Without dnspython there is no PTR at all otherwise, silently disabling
+        # every ptr signature (the raw-origin detectors: aws-ec2/ovh/hetzner/
+        # linode/vultr/scaleway/contabo/leaseweb) AND the origin-PTR exposure
+        # heuristic. socket.gethostbyaddr uses the system resolver (same as the
+        # getaddrinfo above), is bounded to one lookup per resolved IP, and never
+        # raises out of here. A reverse zone that echoes the IP is not a PTR.
+        for ip in out["ips"]:
+            try:
+                name = socket.gethostbyaddr(ip)[0].rstrip(".")
+            except Exception as e:                # herror/gaierror (OSError) = no PTR
+                log.debug("gethostbyaddr failed for %s: %s", ip, e)
+                continue
+            if name and name.lower() != ip.lower():
+                out["ptr"].append(name)
+                try:
+                    key = str(ipaddress.ip_address(ip))
+                except ValueError:
+                    key = ip
+                out["ptr_by_ip"][key] = [name]
     if not out["ips"]:
         out["dns_error"] = _dns_error_class(dns_fail)
         out["dns_error_detail"] = str(dns_fail or "")
