@@ -1,7 +1,7 @@
 """netscaler — waf vendor signature. See _template.py for the schema."""
 
 VENDOR = {'name': 'netscaler', 'deployment': 'on-prem',
- 'headers': {'server': 'ns_[a-z]|netscaler',
+ 'headers': {'server': r'^ns_[a-z]|netscaler',  # ^-anchored: bare 'ns_' matched dns_/mod_dns substrings
              'via': r'\bns-cache',
              'cneonction': None,
              'nncoection': None},

@@ -1102,9 +1102,12 @@ def fmt_rollup(results: list[dict], elapsed: float | None = None) -> str:
 def _md(v) -> str:
     """Escape server-controlled text for markdown tables/lists: a hostile
     header, cert name or block title must not forge table cells, break out
-    of a row, or inject HTML into a rendered report."""
+    of a row, inject HTML, or inject a markdown link/image (``[x](url)`` /
+    ``![x](url)``) that renders as a clickable link or a remote image beacon.
+    Escaping the brackets neutralises both link and image syntax."""
     return (str(v).replace("\\", "\\\\").replace("|", "\\|")
             .replace("<", "&lt;").replace(">", "&gt;")
+            .replace("[", "\\[").replace("]", "\\]")
             .replace("\r", " ").replace("\n", " "))
 
 

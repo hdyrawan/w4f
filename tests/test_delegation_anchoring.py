@@ -53,6 +53,12 @@ CNAME_CASES = [
     ("baidu-bfe", "www.a.shifen.com", ["evilshifen.com", "shifen.com.evil.example"]),
     ("google-cloud-run", "svc-hash.region.run.app", ["myrun.app", "run.app.evil.example"]),
     ("aws-app-runner", "id.region.awsapprunner.com", ["evilawsapprunner.com", "awsapprunner.com.evil"]),
+    # third-round audit: aws-s3 lacked a trailing anchor AND missed the
+    # region-less form (my-bucket.s3.amazonaws.com matched nothing).
+    ("aws-s3", "my-bucket.s3.amazonaws.com",
+     ["x.s3-website.amazonaws.com.evil.example", "nots3.amazonaws.com"]),
+    ("aws-s3", "b.s3.us-west-2.amazonaws.com", []),
+    ("aws-s3", "b.s3-website-us-east-1.amazonaws.com", []),
 ]
 
 # (vendor, a real PTR that MUST match, [attack strings that must NOT match])

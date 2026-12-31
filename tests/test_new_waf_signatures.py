@@ -52,9 +52,16 @@ def test_passive_positive(vendor, kw):
     ("queue-it", {"cookies": ["notQueueITAccepted=x"]}),
     ("airlock", {"cookies": ["album=x"]}),                          # not ^al_sess=
     ("dotdefender", {"headers": {"x-request-id": "abc"}}),
+    # third-round audit: 'ns_[a-z]' matched dns_/mod_dns substrings in any Server
+    ("netscaler", {"headers": {"server": "Apache/2.4.52 (Ubuntu) mod_dns_prefetch"}}),
+    ("netscaler", {"headers": {"server": "nginx + dns_cache module"}}),
 ])
 def test_passive_negative(vendor, kw):
     assert vendor not in _names(**kw)
+
+
+def test_netscaler_real_server_still_matches():
+    assert "netscaler" in _names(headers={"server": "NetScaler"})
 
 
 # --- block-page (--verify) positives ----------------------------------------

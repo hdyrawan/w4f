@@ -935,7 +935,12 @@ def fingerprint(result: dict) -> list[dict]:
     # (e.g. aws-waf = 403 + x-cache: Error from cloudfront). None when no GET.
     status = http_layer.get("status") or ""
     if status:
-        m = re.search(r"\s(\d{3})\s", status)
+        # Match the code whether or not a reason phrase follows it: a valid
+        # "HTTP/1.1 403" (no phrase) must set _status too, or a reason-phrase-less
+        # CloudFront+AWS-WAF 403 is silently missed while status_is_blocking
+        # (which splits on whitespace) still gates the block path — the two
+        # parsers must agree. Anchor the trailing side to space-OR-end.
+        m = re.search(r"\s(\d{3})(?:\s|$)", status)
         if m:
             headers["_status"] = m.group(1)
     set_cookies = http_layer.get("set-cookie-list") or []

@@ -260,3 +260,25 @@ def test_exposure_line_has_space_after_label():
                       "confirmed_by": "block-page (passive)"}}
     line = "".join(_exposure_lines(r))
     assert "EXPOSUREPROTECTED" not in line
+
+
+def test_status_pseudo_header_parses_without_reason_phrase():
+    # A valid "HTTP/1.1 403" (no reason phrase) must still expose _status, or an
+    # aws-waf/CloudFront 403 is silently missed while status_is_blocking (which
+    # splits on whitespace) still gates the block path. The two must agree.
+    import re
+    from w4f.scanner import status_is_blocking
+    for line in ("HTTP/1.1 403 Forbidden", "HTTP/1.1 403", "HTTP/2 503"):
+        m = re.search(r"\s(\d{3})(?:\s|$)", line)
+        assert m, line
+        assert status_is_blocking(line) == (m.group(1) in ("403", "503", "429", "406", "401"))
+
+
+def test_md_escapes_markdown_link_and_image_injection():
+    from w4f.report import _md
+    # hostile cert/header text must not render as a clickable link or a remote
+    # image beacon (SSRF-on-render); escaping the brackets neutralises both.
+    assert _md("[click](https://attacker.example)") == "\\[click\\](https://attacker.example)"
+    assert _md("![p](https://attacker.example/x.png)") == "!\\[p\\](https://attacker.example/x.png)"
+    # ordinary text with brackets is still readable (renders as literal brackets)
+    assert _md("ClientHello [TLS1.3]") == "ClientHello \\[TLS1.3\\]"
