@@ -74,7 +74,59 @@ uploads to GitHub code scanning or any SARIF viewer:
 w4f --target-file scope.txt --quiet --sarif w4f.sarif
 ```
 
-`ORIGIN_EXPOSED` hosts become `w4f/origin-exposed` findings.
+`ORIGIN_EXPOSED` hosts become `w4f/origin-exposed` findings; expired/weak
+certificates, mTLS, block pages, cert mismatches and origin-candidate leads
+each get their own `w4f/<kind>` rule.
+
+## Gate a pipeline on a finding
+
+`--fail-on` exits **4** when any host matches a condition, so a scan can break a
+build without parsing the JSON. Any CI runner that checks the exit code works:
+
+```bash
+w4f --target-file scope.txt --quiet --fail-on origin-exposed,cert-expired,cert-weak
+```
+
+A full GitHub Actions job that scans a committed `scope.txt`, publishes every
+finding to the Security tab, **and** fails the run on the important ones —
+uploading the SARIF first so the dashboard is populated even when the gate trips:
+
+```yaml
+name: w4f edge audit
+on:
+  schedule: [{ cron: "0 6 * * 1" }]   # weekly
+  workflow_dispatch:
+permissions:
+  contents: read
+  security-events: write              # required by upload-sarif
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install w4f
+      - name: Scan
+        id: scan
+        continue-on-error: true       # let the SARIF upload run before we gate
+        run: >
+          w4f --target-file scope.txt --quiet --sarif w4f.sarif
+          --fail-on origin-exposed,cert-expired,cert-weak
+      - name: Publish findings
+        if: always()                  # populate the Security tab either way
+        uses: github/codeql-action/upload-sarif@v3
+        with: { sarif_file: w4f.sarif }
+      - name: Fail on a gated finding
+        if: steps.scan.outcome == 'failure'
+        run: |
+          echo "w4f: a gated finding is present (see the Security tab)"
+          exit 1
+```
+
+Exit 4 (a gated finding) and exit 1 (a host errored) both read as a failing
+`scan` step, so the job fails on either. Drop the `--fail-on` line to report to
+the dashboard without failing the build.
 
 ## Watch for protection regressions (continuous monitoring)
 
