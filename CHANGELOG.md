@@ -5,6 +5,29 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.35.0] — 2026-12-31
+
+### Changed
+- **Delegation signals (CNAME/PTR) hardened against substring false-positives.** A
+  field-by-field audit found ~40 CNAME/PTR patterns matched their vendor domain as a
+  bare substring, so a host whose delegation name merely *contained* the vendor string
+  was misattributed (`notcloudfront.net`/`cloudfront.net.evil.com` → aws-cloudfront,
+  `stoneedgeonetwork.com` → tencent-edgeone, `incapdns.evil.com` → imperva, mid-word
+  PTRs → akamai). Every affected pattern is now anchored to a proper domain-suffix
+  boundary. Independently reviewed: 0 false negatives across 90 real delegation names
+  (akamai `-staging`, CloudFront edge PTRs, the shared Tencent `dnsv1.com.cn`, the
+  google-gfe requires-gate all still attribute); new 26-case regression suite.
+
+### Fixed
+- **`aws-waf` AWSALB cookie case (trap #13).** The ALB stickiness cookie pattern was
+  lowercase but the real cookies are uppercase (`AWSALB`/`AWSALBCORS`/`AWSALBAPP`), so
+  cookie matching (case-sensitive) never fired it. Now `(?i)`-matched; still gated
+  behind the WAF/CloudFront requirement, so no false positive from a bare ALB cookie.
+
+### Added
+- A pull-request template encoding the contribution checklist (tests + benchmark,
+  code-only rule, passive/no-hard-dep invariants, the signature-evidence discipline).
+
 ## [0.34.1] — 2026-12-31
 
 ### Added
