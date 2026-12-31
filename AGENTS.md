@@ -73,6 +73,9 @@ documentation.
   trusted publisher for hdyrawan/w4f (workflow name must stay `publish.yml`,
   job declares `environment: pypi`, which the PyPI publisher config matches). To release: bump `__version__` in `w4f/__init__.py` AND
   `pyproject.toml` (setup.py reads from `__init__`, so only those two),
+  AND the `hdyrawan/w4f@v<version>` pin in README.md's Action example (a test,
+  `tests/test_readme_consistency.py`, fails if any of the three drift — it also
+  guards the README's product and IP-range counts against the live table),
   run `python scripts/check_ranges.py` and update any range that drifted
   (Azure Front Door has to be compared by hand),
   add the CHANGELOG.md entry, `python -m

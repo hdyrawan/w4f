@@ -249,7 +249,7 @@ w4f is built to run unattended. The GitHub Action wraps a scan, writes SARIF for
 code scanning, and gates the job on findings:
 
 ```yaml
-- uses: hdyrawan/w4f@v0.30.5          # or @main
+- uses: hdyrawan/w4f@v0.33.1          # or @main
   id: w4f
   with:
     target: |
@@ -296,7 +296,7 @@ and gRPC support. All three are off by default.
 - An unrecognised edge is not proof that a host is unprotected. A passive scan
   can't rule out a WAF.
 - Coverage is uneven. Large CDNs are matched on several kinds of evidence, while
-  many smaller ones have only one. IP ranges are included for 24 products.
+  many smaller ones have only one. IP ranges are included for 25 products.
 - Vendors change their headers and ranges. If a result looks wrong, compare it
   with the `-v` output and please open an issue.
 - Certificates are read but not trusted, so expired and self-signed ones still
