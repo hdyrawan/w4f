@@ -158,6 +158,13 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
   both optional deps importable, non-root).
 
 ### Internal
+- **Azure Front Door ranges refreshed to the current published form.** The
+  "check by hand" release step was run against `ServiceTags_Public_20261221`:
+  coverage was already current, but Microsoft had re-subnetted 5 blocks (e.g.
+  `150.171.104.0/21` → `/22`+`/24`+`/24`+`/23`), so those were updated to the
+  published sub-blocks. IP coverage is mathematically identical (verified by
+  collapse), 0 cross-vendor overlap, `microsoft.com` still attributes via
+  netblock. The verification date is recorded in the signature's comment.
 - `AGENTS.md` trap #14 documents the delegation-regex ReDoS pattern and the rule
   against reintroducing it; trap #15 documents the `http2` signal kind's
   inert-until-live-calibrated contract.
