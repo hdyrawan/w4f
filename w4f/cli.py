@@ -15,7 +15,7 @@ from w4f.banner import BANNER
 from w4f.report import (csv_doc, fmt_block, fmt_compact_block, fmt_rollup, html_doc, metrics_doc,
                         fmt_summary_table, md_doc, needs_detail_block,
                         sarif_doc)
-from w4f.scanner import probe_one, split_hostport
+from w4f.scanner import probe_one, split_hostport, valid_port
 
 
 _TAGLINE = "passive TLS / CDN / WAF / edge fingerprinting"
@@ -56,14 +56,20 @@ def _validate_hostport(hostport: str) -> tuple[bool, str]:
         return False, "control character in target"
     if "://" in h:
         return False, "URI scheme not allowed (hostname only)"
-    # a single-colon target whose port part is present but not a valid
-    # 1–65535 port is a typo (e.g. host:99999, host:abc); reject it instead of
-    # letting split_hostport silently fall back to 443 and scan the wrong port.
-    # (bracketed [v6]:port and bare multi-colon IPv6 literals are left alone.)
-    if not h.startswith("[") and h.count(":") == 1:
-        _hp, _, _ps = h.partition(":")
-        if _ps and not (_ps.isdigit() and 0 < int(_ps) < 65536):
-            return False, f"invalid port {_ps!r} (want 1–65535)"
+    # an explicit but invalid :port (host:99999, host:abc, [v6]:0, host:²) is a
+    # typo; reject it with a clear message instead of letting split_hostport
+    # silently fall back to 443 (host:port) or carry an out-of-range port
+    # ([v6]:port). valid_port keeps int() from raising on exotic digit text.
+    _ps = None
+    if h.startswith("["):
+        _e = h.find("]")
+        if _e > 0 and h[_e + 1:_e + 2] == ":":
+            _ps = h[_e + 2:]
+    elif h.count(":") == 1:
+        _ps = h.partition(":")[2]
+    if _ps and not valid_port(_ps):
+        _shown = _ps if len(_ps) <= 16 else _ps[:16] + "…"
+        return False, f"invalid port {_shown!r} (want 1–65535)"
     host, _port = split_hostport(h)
     if len(host) > _MAX_HOST_LEN:
         return False, f"hostname too long ({len(host)} > {_MAX_HOST_LEN})"

@@ -53,9 +53,25 @@ def test_split_hostport_forms():
     assert split_hostport("2001:db8::1") == ("2001:db8::1", 443)
     assert split_hostport("[2001:db8::1]:8443") == ("2001:db8::1", 8443)
     assert split_hostport("a.example.com:notaport") == ("a.example.com", 443)
+    # an out-of-range or int()-unsafe port falls back to the default, never
+    # raises (isdigit is True for superscripts and overlong digit strings that
+    # int() rejects). Bracketed out-of-range port is range-checked too.
+    assert split_hostport("a.example.com:99999") == ("a.example.com", 443)
+    assert split_hostport("a.example.com:\u00b2") == ("a.example.com", 443)
+    assert split_hostport("a.example.com:" + "9" * 5000) == ("a.example.com", 443)
+    assert split_hostport("[2001:db8::1]:99999") == ("2001:db8::1", 443)
     assert host_header("a.example.com", 443) == "a.example.com"
     assert host_header("a.example.com", 8443) == "a.example.com:8443"
     assert host_header("2001:db8::1", 8443) == "[2001:db8::1]:8443"
+
+
+def test_valid_port_never_raises_on_exotic_digits():
+    from w4f.scanner import valid_port
+    assert valid_port("443") and valid_port("8443") and valid_port("65535")
+    assert not valid_port("0") and not valid_port("65536") and not valid_port("99999")
+    assert not valid_port("\u00b2")          # superscript: isdigit True, int() rejects
+    assert not valid_port("9" * 5000)        # over int()'s 4300-char limit
+    assert not valid_port("abc") and not valid_port("")
 
 
 def test_throttle_domain_groups_siblings():

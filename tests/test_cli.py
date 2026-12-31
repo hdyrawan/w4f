@@ -248,18 +248,27 @@ class TestHostportValidation:
     def test_invalid_port_rejected_not_silently_defaulted(self):
         # an out-of-range or non-numeric port is a typo; it must be dropped with
         # a message, never silently scanned on 443 (the old split_hostport
-        # fallback). Covers >65535, non-digit, 0, and negative.
+        # fallback). Covers >65535, non-digit, 0, negative, a bracketed-IPv6
+        # out-of-range port, and exotic digit text that must not crash int()
+        # (Unicode superscript, and a digit string past int()'s 4300-char limit).
         for bad in ("api.example.com:99999", "api.example.com:abc",
-                    "api.example.com:0", "api.example.com:-1"):
-            ok, msg = _validate_hostport(bad)
-            assert not ok and "port" in msg, bad
+                    "api.example.com:0", "api.example.com:-1",
+                    "[2001:db8::1]:99999", "[2001:db8::1]:abc",
+                    "api.example.com:\u00b2", "api.example.com:" + "0" * 5000):
+            ok, msg = _validate_hostport(bad)   # must return, never raise
+            assert not ok and "port" in msg, bad[:30]
+
+    def test_invalid_port_message_is_length_capped(self):
+        # a hostile overlong port must not dump thousands of chars to stderr
+        ok, msg = _validate_hostport("api.example.com:" + "0" * 5000)
+        assert not ok and len(msg) < 60
 
     def test_valid_and_empty_port_and_ipv6_still_pass(self):
         # the port check must not break valid ports, a bare trailing colon
         # (default 443), or IPv6 literals (bracketed and bare multi-colon).
         for good in ("api.example.com:443", "api.example.com:8443",
                      "api.example.com:", "api.example.com",
-                     "[2001:db8::1]:443", "[2001:db8::1]", "2001:db8::1"):
+                     "[2001:db8::1]:443", "[2001:db8::1]", "2001:db8::1", "::1"):
             ok, _ = _validate_hostport(good)
             assert ok, good
 

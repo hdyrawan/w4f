@@ -37,11 +37,25 @@ UA = ("Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36")
 
 
+def valid_port(s: str) -> bool:
+    """True iff ``s`` is a syntactically valid 1–65535 port string.
+
+    Uses ``isdecimal`` (not ``isdigit``) and a length cap so ``int(s)`` is never
+    reached for exotic digit text: ``isdigit`` is True for Unicode superscripts
+    (``²``) and other non-decimal digits that ``int()`` rejects, and a digit
+    string over CPython's 4300-char conversion limit makes ``int()`` raise —
+    either would crash a caller that assumed ``isdigit`` implied ``int``-safe.
+    """
+    return s.isdecimal() and len(s) <= 5 and 0 < int(s) < 65536
+
+
 def split_hostport(hostport: str, default_port: int = 443) -> tuple[str, int]:
     """Split ``host[:port]``, ``[v6]:port`` or a bare IPv6 literal.
 
     A bare IPv6 address (several colons, no brackets) is a host with no
-    port; ``rpartition(":")`` used to misread its last group as a port.
+    port; ``rpartition(":")`` used to misread its last group as a port. An
+    explicit port that is out of range or not ``int``-safe falls back to the
+    default rather than being carried through or raising.
     """
     h = hostport.strip()
     if h.startswith("["):
@@ -49,12 +63,12 @@ def split_hostport(hostport: str, default_port: int = 443) -> tuple[str, int]:
         if end > 0:
             host = h[1:end]
             rest = h[end + 1:]
-            if rest.startswith(":") and rest[1:].isdigit():
+            if rest.startswith(":") and valid_port(rest[1:]):
                 return host, int(rest[1:])
             return host, default_port
     if h.count(":") == 1:
         host, _, port_s = h.partition(":")
-        if host and port_s.isdigit() and 0 < int(port_s) < 65536:
+        if host and valid_port(port_s):
             return host, int(port_s)
         return (host or h), default_port
     return h, default_port

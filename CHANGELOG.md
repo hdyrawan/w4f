@@ -12,10 +12,14 @@ publish — see AGENTS.md).
   subdomain-enumeration export is now skipped instead of being coerced to a
   scanned host (a `null` field previously became the host `none`, and a numeric
   value became its digits). Valid entries alongside the bad ones are unaffected.
-- An invalid port in a target (e.g. `host:99999`, `host:abc`, `host:0`) is now
-  dropped with a clear message instead of silently falling back to 443 and
-  scanning the wrong port. Valid ports, a bare trailing colon, and IPv6 literals
-  (bracketed and bare) are unaffected.
+- An invalid port in a target (e.g. `host:99999`, `host:abc`, `host:0`, or a
+  bracketed `[v6]:99999`) is now dropped with a clear message instead of being
+  silently scanned on 443 or carried through out of range. Port parsing is also
+  crash-safe: a port of exotic digit text (a Unicode superscript, or a digit
+  string past CPython's 4300-char `int()` limit) that `str.isdigit()` accepts
+  but `int()` rejects previously raised an uncaught `ValueError` that aborted
+  the whole run; it is now rejected cleanly. Valid ports, a bare trailing colon,
+  and IPv6 literals are unaffected.
 
 ### Added (tooling/docs, unreleased)
 - `scripts/validate.py`: an offline attribution cross-check for a w4f `--json`
