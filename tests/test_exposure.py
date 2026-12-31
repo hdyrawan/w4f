@@ -71,6 +71,28 @@ def test_errored_host_with_ips_is_unknown_not_direct():
     assert "did not respond" in out["reason"]
 
 
+def test_noncovering_cert_does_not_mask_origin_exposure():
+    # A raw origin presenting a vendor cert that does NOT cover the host
+    # (cert_mismatch) must not have that cert counted as HARD edge-proof that
+    # suppresses ORIGIN_EXPOSED. A COVERING cert keeps its weight (BYOIP safe).
+    cert = {"issuer_org": "Cloudflare, Inc.", "issuer": "Cloudflare Inc ECC CA-3",
+            "san": ["unrelated.example"], "subject": "unrelated.example",
+            "spki_sha256": "cd" * 32}
+    ec2 = ["ec2-203-0-113-50.compute-1.amazonaws.com"]
+    r = _host(ips=["203.0.113.50"], ptr=ec2, cert=cert)
+    r["cert_mismatch"] = {"host": r["host"]}
+    out = EXP.assess(r)
+    assert out["exposure"] == EXP.ORIGIN_EXPOSED
+    assert "does not cover this host" in out["reason"]
+    # same cert WITHOUT a mismatch (it covers the host) is NOT dragged to exposed
+    r2 = _host(ips=["203.0.113.50"], ptr=ec2, cert=cert)
+    assert EXP.assess(r2)["exposure"] != EXP.ORIGIN_EXPOSED
+    # a mismatch with NO origin evidence is not an accusation either
+    r3 = _host(ips=["203.0.113.50"], ptr=[], cert=cert)
+    r3["cert_mismatch"] = {"host": r3["host"]}
+    assert EXP.assess(r3)["exposure"] != EXP.ORIGIN_EXPOSED
+
+
 def test_errored_host_with_verify_block_page_stays_protected():
     # A silent WAF (AWS-WAF behind CloudFront) answers --verify with its block
     # page even if the passive GET also errored. The block demonstrably filtered

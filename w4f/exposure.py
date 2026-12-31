@@ -388,11 +388,24 @@ def assess(result: dict) -> dict:
         return out
 
     # Edge named but the IP is NOT in its range (or the vendor has no ranges).
-    hard = bool(ATT.HARD_CATEGORIES & set(att.get("basis") or []))
+    # A certificate that does NOT cover the scanned host (cert_mismatch, set by
+    # probe_one) is a default/stale/wrong cert — NOT proof the edge is inline for
+    # THIS host — so it must not count as HARD evidence that suppresses the
+    # exposed-origin check. Without this, a raw origin presenting any vendor's
+    # non-covering cert is quietly downgraded from ORIGIN_EXPOSED to
+    # EDGE_UNVERIFIED, masking a real bypass. (A cert that DOES cover the host,
+    # e.g. a Cloudflare BYOIP edge outside the published range, keeps its HARD
+    # weight and is not dragged to ORIGIN_EXPOSED — trap #10.)
+    basis = set(att.get("basis") or [])
+    if result.get("cert_mismatch"):
+        basis.discard("cert")
+    hard = bool(ATT.HARD_CATEGORIES & basis)
     if inrange is False and not hard and _looks_like_origin(result):
         out["exposure"] = ORIGIN_EXPOSED
-        out["reason"] = (f"{vendor} is claimed only by a spoofable header/cookie, but the "
-                         f"address is a raw origin — the edge may be bypassable")
+        why = ("the presented certificate does not cover this host"
+               if result.get("cert_mismatch") and "cert" in (att.get("basis") or [])
+               else f"{vendor} is claimed only by a spoofable header/cookie")
+        out["reason"] = (f"{why}, but the address is a raw origin — the edge may be bypassable")
         return out
 
     out["exposure"] = EDGE_UNVERIFIED
