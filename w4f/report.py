@@ -960,8 +960,9 @@ def _exposure_lines(r: dict) -> list[str]:
         out.append(_row2("", _wrap(f"INCONSISTENT — a sibling is protected: {sibs}", _YELLOW)))
     for c in exp.get("origin_candidates") or []:
         ips = ", ".join(c.get("ips") or [])
+        where = ("in this A-record" if c.get("via") == "rrset" else "via SAN")
         out.append(_row2("ORIGIN?", _wrap(
-            f"possible origin via SAN — {c.get('name')} -> {ips} "
+            f"possible origin {where} — {c.get('name')} -> {ips} "
             f"(raw origin PTR, outside the edge range)", _CRIT)))
     return out
 
@@ -1159,7 +1160,8 @@ CSV_HEADER = [
     "role",
     # appended (0.2.0) — exposure state + whether a sibling is better protected
     "exposure", "inconsistent",
-    # appended (0.4.0) — count of SAN-derived raw-origin candidates (--origins)
+    # appended (0.4.0) — count of raw-origin bypass candidates (A-record origins
+    # always; SAN siblings with --origins)
     "origin_candidates",
 ]
 
@@ -1404,16 +1406,18 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
         _cands = _exp.get("origin_candidates") or []
         if _cands:
             _rule("w4f/origin-candidate", "origin-candidate",
-                  "a certificate SAN sibling resolves to a raw origin outside "
-                  "the edge range — a possible WAF-bypass lead (DNS only, the "
-                  "sibling was not fetched)", "warning")
+                  "a raw origin resolves outside the edge range — a possible "
+                  "WAF-bypass lead (DNS only): a certificate SAN sibling, or an "
+                  "origin IP alongside the edge in the host's own A-record",
+                  "warning")
             _c0 = _cands[0]
             _c0ip = (_c0.get("ips") or ["?"])[0]
             _more = " (+%d more)" % (len(_cands) - 1) if len(_cands) > 1 else ""
             sarif_results.append({
                 "ruleId": "w4f/origin-candidate",
                 "level": "warning",
-                "message": {"text": f"{host}: possible origin via SAN — "
+                "message": {"text": f"{host}: possible origin "
+                                    f"{'in A-record' if _c0.get('via') == 'rrset' else 'via SAN'} — "
                                     f"{_c0.get('name')} -> {_c0ip}{_more}"},
                 "locations": [{"physicalLocation": {
                     "artifactLocation": {"uri": _sarif_uri(host, r.get("port"))},
@@ -1532,7 +1536,8 @@ def metrics_doc(results: list[dict], regressions: int | None = None) -> str:
     metric("w4f_inconsistent",
            "Hosts protected inconsistently from a sibling.", [([], inconsistent)])
     metric("w4f_origin_candidates",
-           "SAN-derived raw-origin leads found (--origins).", [([], candidates)])
+           "raw-origin bypass leads found (A-record origins always; SAN "
+           "siblings with --origins).", [([], candidates)])
     header_mismatch = sum(1 for r in results
                           if (r.get("attribution") or {}).get("header_mismatch"))
     metric("w4f_header_mismatch",
@@ -1702,7 +1707,8 @@ def _finding_detail(r: dict) -> str:
         return f"cert presented for: {pf}"
     if exp.get("origin_candidates"):
         c = exp["origin_candidates"][0]
-        return f"SAN sibling {c.get('name')} -> {', '.join(c.get('ips') or [])}"
+        where = "A-record origin" if c.get("via") == "rrset" else "SAN sibling"
+        return f"{where} {c.get('name')} -> {', '.join(c.get('ips') or [])}"
     if exp.get("inconsistent"):
         return "a sibling is protected: " + ", ".join(exp.get("protected_siblings") or [])
     hm = _attribution(r).get("header_mismatch")

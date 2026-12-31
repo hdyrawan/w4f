@@ -282,3 +282,67 @@ def test_host_resident_waf_reason_does_not_overclaim_edge():
     assert out["exposure"] == EXP.PROTECTED
     assert "filtering this host" in out["reason"]
     assert "inline" not in out["reason"]       # no network-edge over-claim
+
+
+# --- mixed-A-record bypass (origin left in DNS next to the CDN) --------------
+
+def test_mixed_rrset_surfaces_origin_alongside_edge():
+    # a real cloudflare edge IP (in range) + a raw EC2 origin IP on the SAME
+    # name: PROTECTED (the edge IS inline) but the origin is surfaced loudly.
+    h = _host(headers=CF_HDRS, ips=[CF_IP, "13.197.169.144"], ptr=EC2_PTR)
+    out = EXP.assess(h)
+    assert out["exposure"] == EXP.PROTECTED              # edge genuinely inline
+    cands = out.get("origin_candidates") or []
+    assert len(cands) == 1 and cands[0]["via"] == "rrset"
+    assert cands[0]["ips"] == ["13.197.169.144"]         # only the origin, not the CF IP
+    assert CF_IP not in cands[0]["ips"]
+
+
+def test_mixed_rrset_homogeneous_cdn_not_flagged():
+    # two CF IPs, no origin PTR -> no bypass candidate (nothing to surface).
+    h = _host(headers=CF_HDRS, ips=[CF_IP, "104.16.0.11"], ptr=["x.cloudflare.com"])
+    assert not (EXP.assess(h).get("origin_candidates"))
+
+
+def test_mixed_rrset_byoip_without_origin_ptr_not_accused():
+    # an out-of-range IP alongside the CF IP but with NO raw-origin PTR could be
+    # CF BYOIP (trap #10): the two-part standard means it is NOT accused.
+    h = _host(headers=CF_HDRS, ips=[CF_IP, "203.0.113.50"], ptr=["edge.somecdn.example"])
+    assert not (EXP.assess(h).get("origin_candidates"))
+
+
+def test_mixed_rrset_requires_edge_in_record():
+    # a plain raw origin (no edge IP in the A-record) is DIRECT/ORIGIN_EXPOSED,
+    # not a bypass candidate -- it IS the origin, there is no edge to bypass.
+    h = _host(headers=CF_HDRS, ips=["13.197.169.144"], ptr=EC2_PTR)
+    assert not (EXP.assess(h).get("origin_candidates"))
+
+
+def test_mixed_rrset_reports_all_out_of_range_ips_for_human():
+    # multiple out-of-range IPs alongside the edge are all reported together
+    # (flat name-level PTR) so the human disambiguates which is the origin.
+    h = _host(headers=CF_HDRS, ips=[CF_IP, "13.197.169.144", "203.0.113.77"], ptr=EC2_PTR)
+    out = EXP.assess(h)
+    assert out["exposure"] == EXP.PROTECTED
+    cands = out.get("origin_candidates") or []
+    assert len(cands) == 1
+    assert set(cands[0]["ips"]) == {"13.197.169.144", "203.0.113.77"}
+    assert CF_IP not in cands[0]["ips"]
+
+
+def test_rrset_and_san_candidates_coexist_without_collision():
+    # a host with BOTH a mixed A-record (own origin IP) AND a leaking cert-SAN
+    # sibling must surface both candidates: different names, no overwrite/merge.
+    h = _cert_host(["www.example.com", "api.example.com"],
+                   ips=[CF_IP, "13.197.169.144"], host="www.example.com")
+    h["ptr"] = EC2_PTR
+    h["verdict"] = fingerprint(h); h["attribution"] = attribute(h)
+    EXP.annotate([h])                                    # assess() sets the rrset candidate
+    assert any(c.get("via") == "rrset" for c in h["exposure"]["origin_candidates"])
+    EXP.find_origin_candidates([h], lambda n: {"ips": ["203.0.113.9"],
+                                               "ptr": ["host.your-server.de"]})
+    cands = h["exposure"]["origin_candidates"]
+    by_name = {c["name"]: c for c in cands}
+    assert by_name["www.example.com"].get("via") == "rrset"   # own A-record origin
+    assert by_name["api.example.com"].get("via") is None       # SAN sibling (no via)
+    assert h["exposure"]["exposure"] == EXP.PROTECTED

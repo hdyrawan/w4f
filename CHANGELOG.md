@@ -16,6 +16,28 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.24.0] — 2026-12-31
+
+### Changed
+- **Mixed-A-record origin bypass is no longer masked as `PROTECTED`.**
+  `exposure` confirmed `PROTECTED` whenever ANY resolved IP sat inside the edge's
+  published range — so a host whose A-record held a real CDN edge IP **and** a
+  leftover raw-origin IP (the classic "origin left in DNS next to the CDN") was
+  reported fully protected, silently hiding an IP an attacker can hit directly to
+  bypass the edge. Now, when the edge is range-confirmed but another resolved IP
+  is outside EVERY edge range AND the name's reverse DNS is a raw hosting origin,
+  that origin is surfaced as an `origin_candidates` finding (marked
+  `via: "rrset"`), raising the same loud critical `ORIGIN?` callout / SARIF
+  `w4f/origin-candidate` finding / `--baseline` regression as a SAN-sibling lead.
+  The host stays `PROTECTED` (the edge genuinely IS inline for its own IP), so the
+  headline is honest while the leak is no longer buried.
+- Reuses the `ORIGIN_EXPOSED` two-part standard (outside every edge range AND an
+  origin PTR), so a CDN's own BYOIP address — outside the published list but never
+  carrying a hosting PTR (trap #10) — is NOT accused, and a multi-CDN host (an IP
+  in another vendor's range) is not mistaken for an origin. No new exposure state
+  or output field; `--md`/`--csv`/`--sarif`/`--metrics`/`--html` reporting is made
+  provenance-aware ("in this A-record" vs "via SAN").
+
 ## [0.23.0] — 2026-12-31
 
 ### Changed

@@ -132,6 +132,33 @@ def _block_confirms_edge(result: dict, att: dict) -> bool:
     return _vendor_corresponds(blk.get("vendor"), att.get("vendor"))
 
 
+def _rrset_origin(result: dict, vendor: str) -> dict | None:
+    """Mixed-A-record bypass: the detected edge IS confirmed on one resolved IP
+    (inside its published range), but ANOTHER resolved IP of the SAME name sits
+    outside every edge range AND the name's reverse DNS is a raw hosting origin.
+    That origin shares the host's A-record with the edge and is reachable
+    directly, bypassing it — the classic "origin left in DNS next to the CDN".
+
+    Reuses the ORIGIN_EXPOSED two-part standard (outside every edge range AND an
+    origin PTR), so a CDN's own BYOIP address — outside the published list but
+    never carrying a hosting PTR (trap #10) — is NOT accused. Like
+    :func:`origin_candidate`, the finding is name-level: ``scanner.resolve``
+    returns one flat PTR list per name, not a PTR per address, so every
+    out-of-range address is reported and the human confirms which is the origin.
+    Gated on the edge being range-confirmed so a plain origin host (no edge in
+    the A-record) never trips it — that is DIRECT, not a bypass."""
+    if _ip_in_edge_range(result, vendor) is not True:
+        return None
+    if not _ptr_is_origin(result.get("ptr")):
+        return None
+    outside = [str(a) for a in _ips(result) if not _ip_in_any_edge_range(a)]
+    if not outside:
+        return None
+    return {"name": result.get("host"), "ips": outside, "via": "rrset",
+            "why": "a raw-origin IP shares this name's A-record with the edge, "
+                   "outside every edge range — reachable directly, bypassing it"}
+
+
 def assess(result: dict) -> dict:
     """Single-host exposure assessment (no peer context)."""
     att = result.get("attribution") or ATT.attribute(result)
@@ -175,6 +202,15 @@ def assess(result: dict) -> dict:
     if inrange is True:
         out["exposure"] = PROTECTED
         out["reason"] = f"resolved IP is inside {vendor}'s published edge range"
+        # The edge is real, but a raw-origin IP may share the same A-record and
+        # bypass it. Surface that as an origin candidate (critical callout /
+        # SARIF finding); the host stays PROTECTED (the edge genuinely IS inline
+        # for its own IP), so the headline is honest and the leak is still loud.
+        rr = _rrset_origin(result, vendor)
+        if rr:
+            out["origin_candidates"] = [rr]
+            out["reason"] += ("; but another IP in this A-record is a raw origin "
+                              "outside it — a direct bypass")
         return out
 
     # The edge returned its OWN block page: decisive proof it is inline, even
