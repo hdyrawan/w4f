@@ -23,7 +23,7 @@ jobs:
 
       - name: Passive edge scan
         id: w4f
-        uses: ./                     # in your repo: hdyrawan/w4f@v0.30.5 (or @main)
+        uses: ./                     # in your repo: hdyrawan/w4f@v0.33.1 (or @main)
         with:
           target: |
             example.com

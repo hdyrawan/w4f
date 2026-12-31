@@ -12,7 +12,9 @@ import re
 from w4f import __version__
 from w4f.vendors import VENDORS, vendor_nets
 
-README = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+README = (ROOT / "README.md").read_text()
+EXAMPLE_WORKFLOW = ROOT / ".github" / "workflows" / "w4f-example.yml"
 
 
 def test_product_count_matches_table():
@@ -33,11 +35,16 @@ def test_netblock_product_count_matches_table():
 
 
 def test_action_pin_matches_current_version():
-    # The copy-paste Action example must pin the current release, not a stale
-    # one. Bump it in the same commit as __version__ (the release flow does).
-    pins = re.findall(r"hdyrawan/w4f@v([0-9]+\.[0-9]+\.[0-9]+)", README)
-    assert pins, "README no longer shows a pinned Action version"
-    for pin in pins:
-        assert pin == __version__, (
-            f"README pins the Action at v{pin} but __version__ is {__version__}"
-        )
+    # Every copy-paste Action example (README and the runnable example workflow)
+    # must pin the current release, not a stale one. Bump each in the same commit
+    # as __version__ (the release flow does).
+    sources = {"README.md": README, EXAMPLE_WORKFLOW.name: EXAMPLE_WORKFLOW.read_text()}
+    seen_any = False
+    for where, text in sources.items():
+        pins = re.findall(r"hdyrawan/w4f@v([0-9]+\.[0-9]+\.[0-9]+)", text)
+        for pin in pins:
+            seen_any = True
+            assert pin == __version__, (
+                f"{where} pins the Action at v{pin} but __version__ is {__version__}"
+            )
+    assert seen_any, "no pinned Action version found to check"
