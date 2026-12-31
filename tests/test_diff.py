@@ -1,4 +1,5 @@
 """Baseline diff: detect protection regressions between two scans."""
+import pytest
 
 from w4f import diff
 
@@ -199,6 +200,40 @@ def test_exposure_to_unknown_is_lateral_not_improved():
     assert d["regressions"] == 0 and d["improved"] == 0
     exp = next(c for c in d["changed"][0]["changes"] if c["field"] == "exposure")
     assert exp["direction"] == "lateral"
+
+
+# "improved" is a move to the demonstrably-PROTECTED state ONLY. A move from an
+# exposed state to an UNCERTAIN one (UNKNOWN / EDGE_UNVERIFIED) is a certainty
+# gain, not a protection gain — it must be lateral, never counted as improved,
+# or a validator would misread a merely-less-certain host as genuinely safer.
+@pytest.mark.parametrize("new_exp", ["UNKNOWN", "EDGE_UNVERIFIED"])
+def test_exposed_to_uncertain_is_lateral_not_improved(new_exp):
+    d = diff.diff_results([_r("a:443", exposure="DIRECT")],
+                          [_r("a:443", exposure=new_exp)])
+    assert d["regressions"] == 0 and d["improved"] == 0
+    exp = next(c for c in d["changed"][0]["changes"] if c["field"] == "exposure")
+    assert exp["direction"] == "lateral"
+
+
+@pytest.mark.parametrize("old_exp", ["DIRECT", "ORIGIN_EXPOSED",
+                                     "UNKNOWN", "EDGE_UNVERIFIED"])
+def test_any_move_to_protected_is_improved(old_exp):
+    d = diff.diff_results([_r("a:443", exposure=old_exp)],
+                          [_r("a:443", exposure="PROTECTED")])
+    assert d["improved"] == 1 and d["regressions"] == 0
+    exp = next(c for c in d["changed"][0]["changes"] if c["field"] == "exposure")
+    assert exp["direction"] == "improved"
+
+
+def test_regression_dominates_improved_no_double_count():
+    # a host that improves exposure (DIRECT -> PROTECTED) AND leaks an origin
+    # candidate (a regression) is counted as a regression, never also improved.
+    d = diff.diff_results(
+        [_r("a:443", exposure="DIRECT")],
+        [_r("a:443", exposure="PROTECTED",
+            origin_candidates=[{"name": "origin.example"}])])
+    assert d["regressions"] == 1
+    assert d["improved"] == 0
 
 
 def test_fmt_diff_surfaces_improved_count_and_marker():

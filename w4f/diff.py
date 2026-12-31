@@ -70,16 +70,20 @@ def _host_changes(old: dict, new: dict) -> list[dict]:
     if o_exp != n_exp:
         o_rank, n_rank = _EXPOSURE_RANK.get(o_exp, 2), _EXPOSURE_RANK.get(n_exp, 2)
         worse = (n_exp in _EXPOSED_STATES and n_rank > o_rank and not new.get("error"))
-        # Direction is orthogonal to page-worthiness. "regressed" is the paging
-        # regression (protection lost). "improved" (a move to a demonstrably
-        # MORE-protected state) is NOT an alert — but it is the exact review list
-        # when VALIDATING a detection-calibration change: a wrongly-softened host
-        # is a false-safe, so a calibration edit must be checked for improvements
-        # it cannot justify. "lateral" is a less-certain move (to/from UNKNOWN /
-        # EDGE_UNVERIFIED) with no protection delta. Severity is unchanged, so the
+        # Direction is orthogonal to page-worthiness, and defined SYMMETRICALLY by
+        # the demonstrable end state — not by rank alone. "regressed" is the paging
+        # regression: a move to a demonstrably-EXPOSED state (DIRECT/ORIGIN_EXPOSED).
+        # "improved" is its mirror: a move to the one demonstrably-PROTECTED state
+        # (PROTECTED) — not an alert, but the exact review list when VALIDATING a
+        # calibration change, since a wrongly-softened host is a false-safe.
+        # Everything else is "lateral": a move to/from an UNCERTAIN state (UNKNOWN,
+        # EDGE_UNVERIFIED) — a shift in certainty, not a demonstrable protection
+        # delta — EITHER direction (DIRECT→EDGE_UNVERIFIED is a certainty gain, not
+        # a protection gain, so it is NOT "improved"). Severity is unchanged, so the
         # regression count and CI exit code are untouched.
+        better = (n_exp == "PROTECTED" and n_rank < o_rank)
         direction = ("regressed" if worse else
-                     "improved" if n_rank < o_rank else "lateral")
+                     "improved" if better else "lateral")
         out.append({"field": "exposure", "severity": REGRESSION if worse else CHANGE,
                     "old": o_exp, "new": n_exp, "direction": direction})
 
@@ -147,9 +151,12 @@ def diff_results(old: list[dict], new: list[dict]) -> dict:
         ch = _host_changes(o_by[k], n_by[k])
         if ch:
             changed.append({"hostport": n_by[k]["hostport"], "changes": ch})
+            # A regression dominates: a host that regressed is counted there, never
+            # also as "improved", so the two summary counts never double-count one
+            # host (and `improved` stays "clean gains worth verifying").
             if any(c["severity"] == REGRESSION for c in ch):
                 regressions += 1
-            if any(c.get("direction") == "improved" for c in ch):
+            elif any(c.get("direction") == "improved" for c in ch):
                 improved += 1
     return {"added": added, "removed": removed, "changed": changed,
             "regressions": regressions, "improved": improved}
