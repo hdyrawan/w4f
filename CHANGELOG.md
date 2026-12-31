@@ -37,6 +37,17 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
   cert reorder how its name renders (CVE-2021-42574 class). They are now dropped.
 
 ### Fixed
+- **Four over-broad signatures that produced false positives** (found by an
+  adversarial specificity audit, each verified through the live matcher):
+  `tencent-edgeone` keyed a CNAME on the bare label `edgeone.<anything>` — not a
+  Tencent-owned domain — so `edgeone.<customer-domain>` got a confident HARD-category
+  (cname) attribution; `aws-s3` presence-matched `x-amz-request-id`, a header every
+  S3-API-compatible store (MinIO, Spaces, Wasabi, Ceph) returns, mislabelling them
+  AWS S3; `jd-cloud` matched the whole registrable domain `qianxun.com` instead of
+  its documented `*.gslb.qianxun.com`; `sakura` matched any `*.sakura.ne.jp` (the
+  general rental-hosting zone, an origin) rather than the `gslb*` CDN edge, tagging
+  a plain origin as the Sakura edge (trap #12). Each kept its real positive and
+  gained a negative/collision test. Benchmark unchanged (0% FP).
 - **Platform-hosted sites confirmed by their carrier edge are PROTECTED, not
   "spoofable"** *(staged — requires live validation before release; see note
   above)*. A platform that carries a `server:` header (Netlify, Vercel,

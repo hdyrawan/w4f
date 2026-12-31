@@ -146,6 +146,34 @@ def test_s3_response_does_not_claim_aws_waf():
     assert "aws-s3" in v and "aws-waf" not in v
 
 
+def test_s3_does_not_fire_on_shared_x_amz_request_id():
+    # x-amz-request-id is sent by every S3-API-compatible store (MinIO, Spaces,
+    # Wasabi, Ceph …); only Server: AmazonS3 / the s3…amazonaws.com CNAME is S3.
+    assert "aws-s3" not in _run({"server": "MinIO", "x-amz-request-id": "ABC"})
+    assert "aws-s3" not in _run({"x-amz-request-id": "ABC"})
+    assert "aws-s3" in _run({"server": "AmazonS3"})
+
+
+def test_tencent_edgeone_cname_needs_a_tencent_domain():
+    # an `edgeone.<anything>` label is not Tencent EdgeOne (a company can name its
+    # own edge subdomain "edgeone") — must not carry a HARD-category attribution.
+    assert "tencent-edgeone" not in _run(cname=["edgeone.mycompany.com"])
+    assert "tencent-edgeone" not in _run(cname=["www.edgeone.io"])
+    assert "tencent-edgeone" in _run(cname=["x.eo.dnse4.com"])
+    assert "tencent-edgeone" in _run(cname=["foo.dnsv1.com.cn"])
+
+
+def test_jd_cloud_cname_needs_the_gslb_subdomain():
+    assert "jd-cloud" not in _run(cname=["foo.qianxun.com"])
+    assert "jd-cloud" in _run(cname=["www.example.com.gslb.qianxun.com"])
+
+
+def test_sakura_cname_needs_the_gslb_label_not_bare_hosting():
+    # a plain *.sakura.ne.jp is Sakura rental hosting (an origin), not the CDN edge
+    assert "sakura" not in _run(cname=["www.customer.sakura.ne.jp"])
+    assert "sakura" in _run(cname=["site-1.gslb12.sakura.ne.jp"])
+
+
 def test_aws_s3_cname_does_not_span_separate_cnames():
     assert "aws-s3" not in _run(cname=["a.s3-b.example.net", "x.elb.amazonaws.com"])
     assert "aws-s3" in _run(cname=["bucket.s3.us-east-1.amazonaws.com"])

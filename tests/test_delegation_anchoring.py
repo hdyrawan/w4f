@@ -30,7 +30,10 @@ CNAME_CASES = [
     ("tencent-edgeone", "host.example.com.eo.dnse4.com", ["stoneedgeonetwork.com", "myedgeone.example.com"]),
     ("tencent-edgeone", "foo.cdn.dnsv1.com.cn", []),  # shared Tencent delegation must still match
     ("aws-elb", "x.us-east-1.elb.amazonaws.com", ["elb.amazonaws.com.evil.net"]),
-    ("sakura", "x.sakura.ne.jp", ["sakura.ne.jp.evil.com"]),
+    # sakura keys on the gslb* label (the CDN edge), NOT any *.sakura.ne.jp (which
+    # is Sakura rental hosting, an origin) — so a bare hosting name must NOT match.
+    ("sakura", "site-1.gslb12.sakura.ne.jp",
+     ["sakura.ne.jp.evil.com", "www.customer.sakura.ne.jp"]),
     ("gcore", "x.gcdn.co", ["fakegcdn.co", "gcdn.co.evil.com"]),
     # prefix-glue leaks found in review: [a-z0-9.-]* let a glued label through; the
     # fix requires a dot-terminated label boundary (?:[a-z0-9-]+\.)*
