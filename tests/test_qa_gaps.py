@@ -34,6 +34,41 @@ def test_resolve_ipv6_literal(monkeypatch):
     assert out["ptr_by_ip"] == {"2606:4700:4700::1111": ["host.example.net"]}
 
 
+def test_dnspython_captures_final_cname_hop(monkeypatch):
+    # bug #2: resolve(host,"CNAME") returns only the FIRST hop, so a multi-hop vanity
+    # chain hides the vendor suffix living at the final hop. The A-answer's
+    # canonical_name is that final name and must be collected too, else the default
+    # dnspython path misses a vendor CNAME the degraded AI_CANONNAME path catches.
+    # Live-validated on www.bbc.com (-> bbc.map.fastly.net) and www.gov.uk.
+    import w4f.scanner as sc
+    if not sc.HAVE_DNS:
+        import pytest
+        pytest.skip("needs dnspython")
+
+    class _T:
+        def __init__(self, t):
+            self.target = t
+
+    class _Ans:  # dnspython-like: iterable of addresses + a canonical_name
+        canonical_name = "bbc.map.fastly.net."
+
+        def __iter__(self):
+            return iter(["203.0.113.7"])
+
+    def fake_resolve(name, qtype):
+        if qtype == "CNAME":
+            return [_T("www.bbc.com.pri.bbc.com.")]   # first hop: a vanity, no vendor
+        if qtype == "A":
+            return _Ans()
+        raise Exception(f"no {qtype}")                # AAAA / PTR quietly absent
+
+    monkeypatch.setattr(sc._DNS.resolver, "resolve", fake_resolve)
+    monkeypatch.setattr(sc, "_query_https_rr", lambda h: None)
+    out = resolve("www.bbc.com")
+    assert "www.bbc.com.pri.bbc.com" in out["cname"]   # first hop kept
+    assert "bbc.map.fastly.net" in out["cname"]         # final vendor hop now captured
+
+
 def test_degraded_ip_literal_collects_origin_ptr(monkeypatch):
     # BUG (fixed): `--target <IP>` without dnspython returned NO PTR, silently
     # disabling every PTR origin signature (aws-ec2/ovh/…) for an IP-literal target

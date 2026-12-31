@@ -58,11 +58,22 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
   `sanitize_text` pass, so a hostile reverse zone's control/ANSI bytes can no longer
   reach the terminal via an IP-literal target. The `ValueError` catch is now scoped to
   the IP-literal parse alone. Found by a DNS-resolver hunt; regression-tested in both
-  modes. (A separate, narrower observation — the default dnspython path collects only
-  the first CNAME hop, so a vendor suffix appearing only at a *later* hop of a
-  multi-hop vanity chain is a safe-direction miss — is recorded for a future
-  live-validated change; netblock still attributes such hosts except for
-  unpublished-range CDNs.)
+  modes.
+- **The default dnspython path missed a vendor CNAME at a later hop of a multi-hop
+  chain.** `resolve(host, "CNAME")` returns only the FIRST hop, so a multi-hop vanity
+  chain hid the vendor suffix that lives at the final hop — `www.bbc.com →
+  www.bbc.com.pri.bbc.com → bbc.map.fastly.net` and `www.gov.uk → …govuk.service.gov.uk
+  → www-gov-uk.map.fastly.net` both lost their Fastly CNAME on the default (deps-
+  installed) path, which the degraded `AI_CANONNAME` path caught — the reverse of the
+  gap trap #1 documents. `resolve()` now also records the A/AAAA answer's
+  `canonical_name` (that final name), keeping both hops available to the matcher; it is
+  identical to the first hop for a single-hop host, so nothing is duplicated. A safe-
+  direction fix (it only adds genuine delegation evidence), live-validated by an A/B
+  across a diverse host set: the previously-missed vendor CNAME now appears
+  (bbc/gov.uk → fastly, aws.amazon.com → cloudfront, docker → pantheon) with **zero**
+  attribution regressions. Matters most for a vendor whose edge IP is outside its
+  published range (BYOIP/partner), where the CNAME is the only signal. Found by the
+  same DNS hunt; regression-tested.
 - **Three target-input file-parser defects (untrusted recon-export handling).** The
   `--target-json` / `--target-file` / `--target-csv` loaders take files from other
   tools (subfinder, amass, httpx), so a malformed or hostile file must fail cleanly,

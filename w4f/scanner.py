@@ -351,8 +351,21 @@ def resolve(host: str) -> dict:
             dns_fail = e
         for qtype in ("A", "AAAA"):
             try:
-                for r in _DNS.resolver.resolve(host, qtype):
+                ans = _DNS.resolver.resolve(host, qtype)
+                for r in ans:
                     out["ips"].append(str(r))
+                # The CNAME query above returns only the FIRST hop. A multi-hop
+                # vanity chain hides the vendor suffix that lives at the FINAL hop
+                # (www.bbc.com -> www.bbc.com.pri.bbc.com -> bbc.map.fastly.net),
+                # so the default dnspython path would miss a vendor CNAME the
+                # degraded AI_CANONNAME path catches. The A/AAAA answer's
+                # canonical_name IS that final name — capture it too (genuine DNS,
+                # a real delegation; identical to the first hop for a single-hop
+                # host, so deduped). Keeps BOTH hops available to the matcher.
+                canon = str(ans.canonical_name).rstrip(".")
+                if (canon and canon.lower() != host.lower()
+                        and canon not in out["cname"]):
+                    out["cname"].append(canon)
             except Exception as e:
                 log.debug("%s lookup failed for %s: %s", qtype, host, e)
                 dns_fail = e
