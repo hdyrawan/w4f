@@ -346,3 +346,24 @@ def test_rrset_and_san_candidates_coexist_without_collision():
     assert by_name["www.example.com"].get("via") == "rrset"   # own A-record origin
     assert by_name["api.example.com"].get("via") is None       # SAN sibling (no via)
     assert h["exposure"]["exposure"] == EXP.PROTECTED
+
+
+def test_mixed_rrset_per_ip_ptr_excludes_byoip():
+    # with per-IP PTR, a BYOIP address sharing the record (out of range but NOT a
+    # hosting PTR) is excluded; only the address whose OWN PTR is an origin shows.
+    h = _host(headers=CF_HDRS, ips=[CF_IP, "203.0.113.44", "13.197.169.144"], ptr=EC2_PTR)
+    h["ptr_by_ip"] = {"13.197.169.144": EC2_PTR,
+                      "203.0.113.44": ["cache.somecdn.example"],
+                      CF_IP: ["x.cloudflare.com"]}
+    cands = EXP.assess(h).get("origin_candidates") or []
+    assert len(cands) == 1 and cands[0]["ips"] == ["13.197.169.144"]
+    assert "203.0.113.44" not in cands[0]["ips"]
+
+
+def test_mixed_rrset_name_level_fallback_without_per_ip_ptr():
+    # no ptr_by_ip (degraded/no-dnspython or older result): fall back to the
+    # name-level rule (every out-of-range IP) — unchanged conservative behaviour.
+    h = _host(headers=CF_HDRS, ips=[CF_IP, "203.0.113.44", "13.197.169.144"], ptr=EC2_PTR)
+    cands = EXP.assess(h).get("origin_candidates") or []
+    assert len(cands) == 1
+    assert set(cands[0]["ips"]) == {"203.0.113.44", "13.197.169.144"}

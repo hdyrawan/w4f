@@ -16,6 +16,22 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.25.0] — 2026-12-31
+
+### Changed
+- **Per-IP reverse DNS: an origin-bypass lead is attributed to the exact address
+  it belongs to, not the whole name.** `scanner.resolve()` now also returns
+  `ptr_by_ip` (a per-address PTR map, alongside the unchanged flat `ptr` list),
+  so the exposure engine judges each out-of-range address on ITS OWN reverse DNS.
+  A mixed A-record holding the edge IP, a CDN BYOIP address AND a raw origin no
+  longer over-lists the BYOIP address as a bypass candidate — only the address
+  whose own PTR is a raw hosting origin is reported. Applies to both the A-record
+  (`via: "rrset"`) lead and the `--origins` SAN-sibling leads. Falls back to the
+  prior name-level behaviour when per-IP data is absent (no-dnspython mode, or an
+  older `--json`/baseline replayed through `--baseline`), so nothing regresses.
+  The direction of the narrowing is safe: it can only ever drop an address that
+  carries no origin-PTR evidence of its own, never manufacture an accusation.
+
 ## [0.24.0] — 2026-12-31
 
 ### Changed

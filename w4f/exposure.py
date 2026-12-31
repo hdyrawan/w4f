@@ -82,6 +82,19 @@ def _ptr_is_origin(ptrs) -> bool:
     return False
 
 
+def _origin_ips(outside: list, ptrs, ptr_by_ip) -> list:
+    """Of `outside` (addresses outside every edge range), which are raw hosting
+    origins? When per-IP reverse DNS (``ptr_by_ip``) is available each address is
+    judged on ITS OWN PTR — so a CDN BYOIP address sharing the record is not
+    swept in with the real origin. Without it (degraded/no-dnspython mode, or an
+    older result) this falls back to the name-level rule: every out-of-range
+    address when the NAME carries any origin PTR — the conservative, unchanged
+    prior behaviour (a lead the human disambiguates, never a false accusation)."""
+    if ptr_by_ip:
+        return [ip for ip in outside if _ptr_is_origin(ptr_by_ip.get(ip))]
+    return list(outside) if _ptr_is_origin(ptrs) else []
+
+
 def _looks_like_origin(result: dict) -> bool:
     """The address is a raw compute/hosting origin: an origin-role signature
     matched it, or a PTR carries a known hosting suffix."""
@@ -149,12 +162,11 @@ def _rrset_origin(result: dict, vendor: str) -> dict | None:
     the A-record) never trips it — that is DIRECT, not a bypass."""
     if _ip_in_edge_range(result, vendor) is not True:
         return None
-    if not _ptr_is_origin(result.get("ptr")):
-        return None
     outside = [str(a) for a in _ips(result) if not _ip_in_any_edge_range(a)]
-    if not outside:
+    origins = _origin_ips(outside, result.get("ptr"), result.get("ptr_by_ip"))
+    if not origins:
         return None
-    return {"name": result.get("host"), "ips": outside, "via": "rrset",
+    return {"name": result.get("host"), "ips": origins, "via": "rrset",
             "why": "a raw-origin IP shares this name's A-record with the edge, "
                    "outside every edge range — reachable directly, bypassing it"}
 
@@ -425,7 +437,7 @@ def resolvable_siblings(result: dict) -> list[str]:
     return sorted(out)[:_MAX_SIBLING_LOOKUPS]
 
 
-def origin_candidate(name: str, ips, ptrs) -> dict | None:
+def origin_candidate(name: str, ips, ptrs, ptr_by_ip=None) -> dict | None:
     """Pure gate: is this resolved SAN sibling a raw-origin bypass lead?
 
     Fires only when the name BOTH resolves to one or more addresses outside
@@ -433,13 +445,15 @@ def origin_candidate(name: str, ips, ptrs) -> dict | None:
     suffix. "A different IP" alone never qualifies — the same two-part standard
     (outside range AND raw origin) that gates ORIGIN_EXPOSED.
 
-    The finding is name-level: ``scanner.resolve`` returns one flat PTR list for
-    a name, not a PTR per address, so the origin PTR is attributed to the name,
-    and every out-of-range address the name resolves to is reported in ``ips``
-    (the human confirms which one is the origin). For IPv6 this PTR requirement
-    is load-bearing: edge IPv6 coverage is thin, so an out-of-table IPv6 counts
-    as "outside range", and only the origin PTR separates a real origin from a
-    CDN whose v6 range w4f simply lacks (a CDN edge never has a hosting PTR).
+    When per-IP reverse DNS (``ptr_by_ip``) is supplied, each out-of-range
+    address is judged on ITS OWN PTR, so only the genuine origin addresses are
+    reported. Without it the finding is name-level (``scanner.resolve`` older
+    results, or no-dnspython mode): the origin PTR is attributed to the name and
+    every out-of-range address is reported for the human to disambiguate. For
+    IPv6 this PTR requirement is load-bearing: edge IPv6 coverage is thin, so an
+    out-of-table IPv6 counts as "outside range", and only the origin PTR
+    separates a real origin from a CDN whose v6 range w4f simply lacks (a CDN
+    edge never has a hosting PTR).
     """
     parsed = []
     for ip in ips or []:
@@ -448,8 +462,9 @@ def origin_candidate(name: str, ips, ptrs) -> dict | None:
         except ValueError:
             pass
     outside = [str(a) for a in parsed if not _ip_in_any_edge_range(a)]
-    if outside and _ptr_is_origin(ptrs):
-        return {"name": name, "ips": outside,
+    origins = _origin_ips(outside, ptrs, ptr_by_ip)
+    if origins:
+        return {"name": name, "ips": origins,
                 "why": "SAN sibling resolves outside any known edge range and its "
                        "reverse DNS is a raw hosting origin"}
     return None
@@ -479,14 +494,14 @@ def find_origin_candidates(results: list[dict], resolve, *, max_workers: int = 8
     def _lookup(name: str):
         try:
             d = resolve(name) or {}
-            return name, d.get("ips") or [], d.get("ptr") or []
+            return name, d.get("ips") or [], d.get("ptr") or [], d.get("ptr_by_ip") or {}
         except Exception:
-            return name, [], []
+            return name, [], [], {}
 
     resolved: dict[str, dict | None] = {}
     with _cf.ThreadPoolExecutor(max_workers=max(1, min(max_workers, len(wanted)))) as ex:
-        for name, ips, ptrs in ex.map(_lookup, list(wanted)):
-            resolved[name] = origin_candidate(name, ips, ptrs)
+        for name, ips, ptrs, ptr_by_ip in ex.map(_lookup, list(wanted)):
+            resolved[name] = origin_candidate(name, ips, ptrs, ptr_by_ip)
 
     for name, cand in resolved.items():
         if not cand:

@@ -271,7 +271,10 @@ def resolve(host: str) -> dict:
     case) from a resolver timeout — without collapsing them into one
     blanket message.
     """
-    out: dict = {"cname": [], "ips": [], "ptr": []}
+    # ptr is kept as a flat list (every consumer still reads it); ptr_by_ip maps
+    # each address to its OWN reverse DNS, so exposure can attribute a raw-origin
+    # PTR to the specific IP it belongs to instead of to the name as a whole.
+    out: dict = {"cname": [], "ips": [], "ptr": [], "ptr_by_ip": {}}
     dns_fail: Exception | None = None
     try:
         ip = ipaddress.ip_address(host)
@@ -279,8 +282,10 @@ def resolve(host: str) -> dict:
         if HAVE_DNS:
             try:
                 rev = _DNS.reversename.from_address(str(ip))
-                for r in _DNS.resolver.resolve(rev, "PTR"):
-                    out["ptr"].append(str(r.target).rstrip("."))
+                ptrs = [str(r.target).rstrip(".") for r in _DNS.resolver.resolve(rev, "PTR")]
+                out["ptr"].extend(ptrs)
+                if ptrs:
+                    out["ptr_by_ip"][str(ip)] = ptrs
             except Exception as e:
                 log.debug("PTR lookup failed for %s: %s", ip, e)
         return out
@@ -305,8 +310,16 @@ def resolve(host: str) -> dict:
         for ip in out["ips"]:
             try:
                 rev = _DNS.reversename.from_address(ip)
-                for r in _DNS.resolver.resolve(rev, "PTR"):
-                    out["ptr"].append(str(r.target).rstrip("."))
+                ptrs = [str(r.target).rstrip(".") for r in _DNS.resolver.resolve(rev, "PTR")]
+                out["ptr"].extend(ptrs)
+                if ptrs:
+                    # key canonically so exposure's ipaddress-based lookup matches
+                    # regardless of the resolver's wire form (IPv4-mapped v6 etc.)
+                    try:
+                        key = str(ipaddress.ip_address(ip))
+                    except ValueError:
+                        key = ip
+                    out["ptr_by_ip"][key] = ptrs
             except Exception as e:
                 log.debug("PTR lookup failed for %s: %s", ip, e)
         if out["ips"]:                           # skip for a host that won't resolve
@@ -1322,6 +1335,7 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
         # fingerprint() reads these from the TOP level — mirror them up.
         result["cname"] = resolved.get("cname", [])
         result["ptr"] = resolved.get("ptr", [])
+        result["ptr_by_ip"] = resolved.get("ptr_by_ip", {})
         result["ips"] = resolved.get("ips", [])
         if resolved.get("https"):
             result["https"] = resolved["https"]
