@@ -16,6 +16,32 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.23.0] — 2026-12-31
+
+### Changed
+- **Exposure now reconciles block-page evidence (passive and `--verify`).**
+  `exposure.assess()` previously derived its verdict only from attribution,
+  resolved IPs and PTRs and never read the detected block page — so a host that
+  served the edge's OWN refusal page could still be reported `EXPOSURE DIRECT` /
+  `EDGE_UNVERIFIED` / falsely `ORIGIN_EXPOSED` on the same row as a `BLOCK`
+  finding: a self-contradiction on the two headline features (exposure +
+  `--verify`). A non-interception block page whose vendor corresponds to the
+  attributed edge — exact match, a hyphen sublabel (`f5` / `f5-asm`), or a
+  `product_of` relationship (`aws-cloudfront` / `aws-waf`, the WAF being that
+  edge's enforcement point) — is now decisive proof the edge is inline: it
+  yields `PROTECTED` with a `confirmed_by` provenance field (`passive` vs
+  `verify`) and prevents a false `ORIGIN_EXPOSED` (the traffic demonstrably
+  passed THROUGH the edge to that IP). A silent WAF (FortiWeb / AWS WAF — the
+  canonical reason `--verify` exists) that is passively invisible but answers
+  with its own block page now reports `PROTECTED`, not `DIRECT`.
+- Guards (never a false accusation): a block page from a DIFFERENT vendor is a
+  conflict and never masks a real exposure; `runs_on` shared-infrastructure
+  links do NOT let the underlying network's block page confirm a platform edge
+  (the parent/shared-infra overreach the specificity rule rejects); interception
+  pages (trap #7) never confirm. A block-confirmed `PROTECTED` is surfaced
+  per-host on the console with its provenance; a range-confirmed `PROTECTED`
+  stays summarised in the rollup.
+
 ## [0.22.0] — 2026-12-31
 
 ### Changed

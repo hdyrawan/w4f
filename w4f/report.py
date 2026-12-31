@@ -949,6 +949,12 @@ def _exposure_lines(r: dict) -> list[str]:
         out.append(_row2("EXPOSURE", _wrap("ORIGIN EXPOSED — " + exp.get("reason", ""), _CRIT)))
     elif state == "EDGE_UNVERIFIED":
         out.append(_row2("EXPOSURE", _wrap("unverified — " + exp.get("reason", ""), _DIM)))
+    elif state == "PROTECTED" and exp.get("confirmed_by"):
+        # a block-page-confirmed PROTECTED is the payoff of a passive/--verify
+        # block detection (a range-confirmed PROTECTED stays in the rollup only);
+        # surface it with its provenance so the confirmation is visible per-host.
+        out.append(_row2("EXPOSURE", _wrap(
+            "PROTECTED — " + exp.get("reason", "") + f" [{exp['confirmed_by']}]", _DIM)))
     if exp.get("inconsistent"):
         sibs = ", ".join(exp.get("protected_siblings") or [])
         out.append(_row2("", _wrap(f"INCONSISTENT — a sibling is protected: {sibs}", _YELLOW)))

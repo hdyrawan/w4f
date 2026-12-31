@@ -194,3 +194,91 @@ def test_find_origin_candidates_resolver_errors_are_swallowed():
     def boom(name): raise RuntimeError("dns down")
     EXP.find_origin_candidates([r], boom)   # must not raise
     assert not (r["exposure"].get("origin_candidates"))
+
+
+# --- block-page reconciliation (exposure <-> --verify/passive block) ---------
+# A non-interception block page is the edge's OWN refusal page: decisive proof
+# the edge is inline. assess() must reconcile it instead of contradicting it.
+
+def _with_block(host: dict, vendor: str, source: str = "verify") -> dict:
+    host["block"] = {"vendor": vendor, "source": source, "confidence": 95}
+    return EXP.assess(host)
+
+
+def test_silent_waf_block_page_is_protected_not_direct():
+    # FortiWeb/AWS-WAF are passively silent -> UNKNOWN -> DIRECT; their --verify
+    # block page proves the edge is inline.
+    h = _host(headers={"server": "nginx"}, ips=["203.0.113.9"])
+    assert EXP.assess(h)["exposure"] == EXP.DIRECT          # before
+    out = _with_block(h, "fortiweb")
+    assert out["exposure"] == EXP.PROTECTED
+    assert out["edge"] == "fortiweb"
+    assert out["confirmed_by"] == "block-page (verify)"
+
+
+def test_same_vendor_block_confirms_unverified_edge():
+    # a cookie-attributed vendor with no published ranges is EDGE_UNVERIFIED;
+    # its own block page confirms it inline.
+    h = _host(cookies=["TS0188ab2f=0102; path=/"], ips=["203.0.113.9"])
+    assert EXP.assess(h)["exposure"] == EXP.EDGE_UNVERIFIED
+    assert _with_block(h, "f5", source="passive")["exposure"] == EXP.PROTECTED
+
+
+def test_sublabel_block_vendor_confirms_edge():
+    # f5's block page reports vendor 'f5-asm' (a sublabel of the 'f5' edge).
+    h = _host(cookies=["BIGipServer~p~vs=rd1o0; path=/"], ips=["203.0.113.9"])
+    assert _with_block(h, "f5-asm")["exposure"] == EXP.PROTECTED
+
+
+def test_own_block_page_prevents_false_origin_exposed():
+    # header-only cloudflare on a raw EC2 origin would be ORIGIN_EXPOSED, but if
+    # cloudflare's OWN block page came back the traffic passed THROUGH it.
+    h = _host(headers=CF_HDRS, ips=["13.197.169.144"], ptr=EC2_PTR)
+    assert EXP.assess(h)["exposure"] == EXP.ORIGIN_EXPOSED   # before
+    assert _with_block(h, "cloudflare")["exposure"] == EXP.PROTECTED
+
+
+def test_mismatched_vendor_block_does_not_mask_origin_exposed():
+    # a DIFFERENT vendor's block page is a conflict, not confirmation: a real
+    # ORIGIN_EXPOSED must survive it (never silently masked).
+    h = _host(headers=CF_HDRS, ips=["13.197.169.144"], ptr=EC2_PTR)
+    assert _with_block(h, "fortiweb")["exposure"] == EXP.ORIGIN_EXPOSED
+
+
+def test_interception_block_never_confirms_edge():
+    # an interception page is kept out of result['block'] by probe_one; even if
+    # one leaked in, _block_confirms_edge must ignore it.
+    h = _host(headers={"server": "nginx"}, ips=["203.0.113.9"])
+    h["block"] = {"vendor": "fortinet", "interception": True, "source": "verify"}
+    assert EXP.assess(h)["exposure"] == EXP.DIRECT
+
+
+def test_product_of_block_confirms_edge():
+    # aws-waf is product_of aws-cloudfront (the WAF IS cloudfront's enforcement
+    # point) -> a cloudfront edge with an aws-waf block page is proven inline.
+    h = _host(headers={"x-amz-cf-id": "abc", "server": "CloudFront"}, ips=["203.0.113.7"])
+    assert h["attribution"]["vendor"] == "aws-cloudfront"
+    out = _with_block(h, "aws-waf")
+    assert out["exposure"] == EXP.PROTECTED
+    assert "aws-waf" in out["reason"]          # the real block vendor is named, not hidden
+
+
+def test_runs_on_network_block_does_not_confirm_platform_edge():
+    # shopify runs_on cloudflare (shared infra), but a cloudflare block page must
+    # NOT 'confirm' the shopify edge (parent/shared-infra overreach). A genuine
+    # ORIGIN_EXPOSED on the platform edge survives it.
+    h = _host(headers={"x-shopid": "123"}, cookies=["_shopify_y=1; path=/"], ptr=EC2_PTR,
+              ips=["13.197.169.144"])
+    assert h["attribution"]["vendor"] == "shopify"
+    assert EXP.assess(h)["exposure"] == EXP.ORIGIN_EXPOSED
+    assert _with_block(h, "cloudflare")["exposure"] == EXP.ORIGIN_EXPOSED
+
+
+def test_host_resident_waf_reason_does_not_overclaim_edge():
+    # a raw nginx origin running a host-resident WAF (wordfence) that answers
+    # --verify is PROTECTED, but the reason must not claim a fronting edge.
+    h = _host(headers={"server": "nginx"}, ips=["203.0.113.9"])
+    out = _with_block(h, "wordfence")
+    assert out["exposure"] == EXP.PROTECTED
+    assert "filtering this host" in out["reason"]
+    assert "inline" not in out["reason"]       # no network-edge over-claim

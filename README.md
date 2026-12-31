@@ -142,7 +142,7 @@ certificate's own SAN list):
 
 | Exposure | Meaning |
 |---|---|
-| `PROTECTED` | the address is inside the detected edge's published range |
+| `PROTECTED` | the address is inside the detected edge's published range, **or** the edge returned its own block page (passive, or provoked by `--verify`) — proof it is inline |
 | `ORIGIN_EXPOSED` | the edge is claimed only by a spoofable header, but the address is a raw origin — the CDN/WAF may be bypassable |
 | `EDGE_UNVERIFIED` | an edge was named but the address can't be confirmed as its own; an honest unknown, not an accusation |
 | `DIRECT` | no edge recognised; the host answers directly |

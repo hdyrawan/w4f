@@ -93,6 +93,45 @@ def _looks_like_origin(result: dict) -> bool:
     return _ptr_is_origin(result.get("ptr"))
 
 
+def _vendor_corresponds(block_vendor: str | None, edge_vendor: str | None) -> bool:
+    """Does a block-page vendor name the same edge as `edge_vendor` (or a
+    product/sublabel of it)? Exact match, a hyphen-suffixed sublabel
+    (``f5`` / ``f5-asm``), or a ``product_of`` relationship
+    (``aws-cloudfront`` / ``aws-waf`` — the WAF IS that edge's enforcement
+    point). A different vendor is a genuine conflict and must NOT confirm the
+    edge. ``runs_on`` is deliberately EXCLUDED: it is the shared-infra link a
+    platform has to the network under it (``shopify`` runs_on ``cloudflare``),
+    so a block page from the underlying network would otherwise falsely
+    "confirm" the platform edge — the exact parent/shared-infra overreach
+    AGENTS.md's specificity rule rejects."""
+    if not block_vendor or not edge_vendor:
+        return False
+    if block_vendor == edge_vendor:
+        return True
+    if block_vendor.startswith(edge_vendor + "-") or edge_vendor.startswith(block_vendor + "-"):
+        return True
+    from w4f.vendors import VENDORS
+
+    def _products(v: str) -> set:
+        r = (VENDORS.get(v) or {}).get("product_of")
+        if isinstance(r, str):
+            return {r}
+        return set(r or ())
+
+    return edge_vendor in _products(block_vendor) or block_vendor in _products(edge_vendor)
+
+
+def _block_confirms_edge(result: dict, att: dict) -> bool:
+    """A non-interception block page whose vendor corresponds to the attributed
+    edge is decisive proof the edge is inline: the edge returned its OWN refusal
+    page (passive, or provoked by --verify), so the traffic demonstrably passed
+    through it. Interception pages are already kept out of ``result['block']``."""
+    blk = result.get("block")
+    if not isinstance(blk, dict) or blk.get("interception"):
+        return False
+    return _vendor_corresponds(blk.get("vendor"), att.get("vendor"))
+
+
 def assess(result: dict) -> dict:
     """Single-host exposure assessment (no peer context)."""
     att = result.get("attribution") or ATT.attribute(result)
@@ -106,8 +145,27 @@ def assess(result: dict) -> dict:
         out["reason"] = "no address resolved"
         return out
 
-    # No edge recognised -> the host is reached directly (it IS an origin).
+    # A non-interception block page is the strongest inline-edge proof the scan
+    # can hold (the host served the edge's OWN refusal page), so reconcile it
+    # with the verdict below. It carries its own provenance (passive vs verify).
+    blk = result.get("block") if isinstance(result.get("block"), dict) else None
+    block_vendor = blk.get("vendor") if blk and not blk.get("interception") else None
+    block_src = (blk.get("source") if blk else None) or "unknown"
+
+    # No edge recognised -> normally the host is reached directly. But a WAF that
+    # is passively silent (FortiWeb/AWS-WAF — the reason --verify exists) still
+    # answers with its block page: a WAF demonstrably filtered the request. The
+    # wording stays neutral between a fronting appliance and a host-resident WAF
+    # (wordfence/imunify360/…): "filtering this host" is true of both, where
+    # "the edge is inline" would over-claim a network edge the plugin isn't.
     if state in (ATT.STATE_UNKNOWN, ATT.STATE_ERROR) or att.get("role") == "origin":
+        if block_vendor:
+            out["exposure"] = PROTECTED
+            out["edge"] = block_vendor
+            out["reason"] = (f"{block_vendor} returned its own block page — a WAF is "
+                             f"filtering this host (passively silent otherwise)")
+            out["confirmed_by"] = f"block-page ({block_src})"
+            return out
         out["exposure"] = DIRECT
         out["reason"] = "no CDN/WAF edge recognised; traffic reaches the host directly"
         return out
@@ -117,6 +175,18 @@ def assess(result: dict) -> dict:
     if inrange is True:
         out["exposure"] = PROTECTED
         out["reason"] = f"resolved IP is inside {vendor}'s published edge range"
+        return out
+
+    # The edge returned its OWN block page: decisive proof it is inline, even
+    # when the IP is outside (or the vendor has no) published ranges. This also
+    # prevents a false ORIGIN_EXPOSED — the traffic passed THROUGH the edge to
+    # this IP. A block page from a DIFFERENT vendor is a conflict and does not
+    # confirm (see _vendor_corresponds), so a real exposure is never masked.
+    if _block_confirms_edge(result, att):
+        out["exposure"] = PROTECTED
+        detail = f" ({block_vendor})" if block_vendor and block_vendor != vendor else ""
+        out["reason"] = f"{vendor} returned its own block page{detail} — proven inline"
+        out["confirmed_by"] = f"block-page ({block_src})"
         return out
 
     # Edge named but the IP is NOT in its range (or the vendor has no ranges).
