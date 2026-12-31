@@ -7,4 +7,4 @@ Observed on customer deployments.
 """
 
 VENDOR = {'name': 'chinacache', 'deployment': 'cloud',
- 'cname': r'lxdns\.com'}
+ 'cname': r'(?:^|[\s.])[a-z0-9.-]*lxdns\.com(?:\s|$)'}

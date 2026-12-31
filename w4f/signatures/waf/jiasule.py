@@ -9,4 +9,4 @@ Observed on customer deployments.
 VENDOR = {'name': 'jiasule', 'deployment': 'cloud',
  'headers': {'x-via-jsl': None},
  'cookies': [r'^__jsluid_s='],
- 'cname': r'jiasule\.org'}
+ 'cname': r'(?:^|[\s.])[a-z0-9.-]*jiasule\.org(?:\s|$)'}

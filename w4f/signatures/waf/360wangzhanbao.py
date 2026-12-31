@@ -8,4 +8,4 @@ Observed on customer deployments.
 
 VENDOR = {'name': '360wangzhanbao', 'deployment': 'cloud',
  'headers': {'wzws-ray': None},
- 'cname': r'qaxcloudwaf\.com|icloudwaf\.com'}
+ 'cname': r'(?:^|[\s.])(?:qaxcloudwaf|icloudwaf)\.com(?:\s|$)'}

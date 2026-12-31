@@ -8,4 +8,4 @@ Observed on customer deployments.
 """
 
 VENDOR = {'name': 'knownsec', 'deployment': 'cloud',
- 'cname': r'365cyd\.cn'}
+ 'cname': r'(?:^|[\s.])[a-z0-9.-]*365cyd\.cn(?:\s|$)'}

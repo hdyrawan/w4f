@@ -10,8 +10,8 @@ VENDOR = {'name': 'aws-cloudfront', 'deployment': 'cloud', 'ranges_complete': Tr
              'x-amz-cf-pop': None,
              'x-cache': 'error from cloudfront',
              'via': 'cloudfront\\.net'},
- 'cname': 'cloudfront\\.net',
- 'ptr': 'cloudfront\\.net',
+ 'cname': r'(?:^|[\s.])[a-z0-9]+\.cloudfront\.net(?:\s|$)',
+ 'ptr': r'(?:^|[\s.])[a-z0-9-]+\.cloudfront\.net(?:\s|$)',
  'nets': [
   '3.10.17.128/25', '3.11.53.0/24', '3.29.40.64/26', '3.29.40.128/25', '3.29.57.0/26',
   '3.35.130.128/25', '3.101.158.0/23', '3.107.43.128/25', '3.107.44.0/24',

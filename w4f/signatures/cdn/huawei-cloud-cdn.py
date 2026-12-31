@@ -10,4 +10,4 @@ server token).
 
 VENDOR = {'name': 'huawei-cloud-cdn', 'deployment': 'cloud',
  'headers': {'x-ccdn-*': None, 'x-hcs-proxy-type': r'^1$'},
- 'cname': r'cdnhwc\d*\.com'}
+ 'cname': r'(?:^|[\s.])(?:[a-z0-9-]+\.)?cdnhwc\d*\.com(?:\s|$)'}

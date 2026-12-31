@@ -7,4 +7,4 @@ behind it is not a signal.
 """
 
 VENDOR = {'name': 'sakura',
- 'cname': r'sakura\.ne\.jp'}
+ 'cname': r'(?:^|[\s.])[a-z0-9-]+\.sakura\.ne\.jp(?:\s|$)'}

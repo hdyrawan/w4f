@@ -7,4 +7,4 @@ show that a balancer is there. It is matched by `aws-ec2` instead.
 
 VENDOR = {'name': 'aws-elb', 'deployment': 'cloud',
  'headers': {'server': 'awselb/2\\.0'},
- 'cname': 'elb\\.amazonaws\\.com'}
+ 'cname': r'(?:^|[\s.])[a-z0-9-]+\.elb\.amazonaws\.com(?:\s|$)'}

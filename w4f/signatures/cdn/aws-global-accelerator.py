@@ -24,4 +24,4 @@ VENDOR = {'name': 'aws-global-accelerator', 'deployment': 'cloud',
   '2600:1f01:48f2::/47', '2600:9000:a100::/40', '2600:9000:a200::/39',
   '2600:9000:a400::/38', '2600:9000:a800::/37',
  ],
- 'ptr': 'awsglobalaccelerator\\.com'}
+ 'ptr': r'(?:^|[\s.])[a-z0-9-]+\.awsglobalaccelerator\.com(?:\s|$)'}

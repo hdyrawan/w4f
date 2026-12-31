@@ -7,4 +7,4 @@ Observed on customer deployments.
 
 VENDOR = {'name': '360panyun', 'deployment': 'cloud',
  'headers': {'server': 'panyun'},
- 'cname': r'360panyun\.com'}
+ 'cname': r'(?:^|[\s.])360panyun\.com(?:\s|$)'}

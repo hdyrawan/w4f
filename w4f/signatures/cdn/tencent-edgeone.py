@@ -9,5 +9,5 @@ edge stamps eo-log-uuid / eo-cache-status headers. The dnse\d+ form
 
 VENDOR = {'name': 'tencent-edgeone', 'deployment': 'cloud',
  'headers': {'eo-log-uuid': None, 'eo-cache-status': None, 'server': 'edgeone|tencent'},
- 'cname': r'eo\.dnse\d+\.com|edgeone|dnsv1\.com',
- 'ptr': 'edgeone|dnse4|dnsv1'}
+ 'cname': r'(?:^|[\s.])(?:eo\.dnse\d+\.com|edgeone\.[a-z0-9.-]*[a-z]{2,}|dnsv1\.com(?:\.cn)?)(?:\s|$)',
+ 'ptr': r'(?:^|[\s.])(?:edgeone|dnse4|dnsv1)'}

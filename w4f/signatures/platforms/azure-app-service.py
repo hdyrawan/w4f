@@ -2,4 +2,4 @@
 
 VENDOR = {'name': 'azure-app-service', 'deployment': 'origin',
  'cookies': ['^ARRAffinity', '^ARRAffinitySameSite'],
- 'cname': 'azurewebsites\\.net'}
+ 'cname': r'(?:^|[\s.])[a-z0-9-]+\.azurewebsites\.net(?:\s|$)'}

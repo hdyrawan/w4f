@@ -16,7 +16,7 @@ VENDOR = {'name': 'cloudflare',
  'cname': r'(?:^|\.)cloudflare\.(?:net|com)(?:\s|$)',
  # ECH public_name (HTTPS RR, RFC 9460): the ECH edge Cloudflare publishes.
  'ech': r'(?:^|\.)cloudflare-ech\.com(?:\s|$)',
- 'ptr': 'cloudflare',
+ 'ptr': r'(?:^|[\s.])cloudflare',
  'nets': [
   '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '104.16.0.0/13',
   '104.24.0.0/14', '108.162.192.0/18', '131.0.72.0/22', '141.101.64.0/18',

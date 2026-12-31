@@ -6,4 +6,4 @@ Observed on customer deployments.
 """
 
 VENDOR = {'name': 'baishan', 'deployment': 'cloud',
- 'cname': r'bsgslb\.cn|bsclink\.cn'}
+ 'cname': r'(?:^|[\s.])(?:bsgslb\.cn|bsclink\.cn)(?:\s|$)'}

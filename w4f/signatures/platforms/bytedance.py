@@ -5,4 +5,4 @@ VENDOR = {'name': 'bytedance', 'deployment': 'cloud',
              'x-tt-logid': None,
              'x-tt-trace-id': None,
              'x-bytefaas-request-id': None},
- 'cname': 'bytecdn|byteimg|byteacctimg|tikcdn|tiktokcdn|bytedns1'}
+ 'cname': r'(?:^|[\s.])(?:bytecdn|byteimg|byteacctimg|tikcdn|tiktokcdn|bytedns1)[a-z0-9-]*\.[a-z]{2,}(?:\.[a-z]{2,})?(?:\s|$)'}

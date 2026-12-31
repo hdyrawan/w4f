@@ -11,5 +11,5 @@ Observed on JD's own site and a Chinese business-news host.
 """
 
 VENDOR = {'name': 'jd-cloud', 'deployment': 'cloud',
- 'cname': r'jcloud-cdn\.com|jcloudlb\.com|qianxun\.com',
+ 'cname': r'(?:^|[\s.])(?:jcloud-cdn\.com|jcloudlb\.com|qianxun\.com)(?:\s|$)',
  'headers': {'x-jdcloud-requestid': None, 'server': r'Jdcloud-FE'}}

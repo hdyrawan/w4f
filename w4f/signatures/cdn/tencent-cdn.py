@@ -2,4 +2,4 @@
 
 VENDOR = {'name': 'tencent-cdn', 'deployment': 'cloud',
  'headers': {'server': 'tencent', 'x-cache-lookup': None},
- 'cname': 'dnsv1\\.com(\\.cn)?|tencentcs\\.com|\\.tcdn\\.'}
+ 'cname': r'(?:^|[\s.])(?:[a-z0-9-]+\.)?(?:dnsv1\.com(?:\.cn)?|tencentcs\.com)(?:\s|$)|\.tcdn\.'}

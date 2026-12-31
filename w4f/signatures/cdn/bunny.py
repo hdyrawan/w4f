@@ -11,4 +11,4 @@ suitable for a stable netblock rule; CNAME + server token carry the verdict.
 
 VENDOR = {'name': 'bunny',
  'headers': {'server': r'bunnycdn-\w+-\d+'},
- 'cname': r'bunnycdn\.com|b-cdn\.net'}
+ 'cname': r'(?:^|[\s.])(?:[a-z0-9-]+\.)?(?:bunnycdn\.com|b-cdn\.net)(?:\s|$)'}

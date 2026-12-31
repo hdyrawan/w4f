@@ -15,4 +15,4 @@ the same software and its nodes end in a different code.
 
 VENDOR = {'name': 'gcore',
  'headers': {'x-id': r'-edge-gc\d+$', 'x-id-fe': r'-edge-gc\d+$'},
- 'cname': r'gcdn\.co'}
+ 'cname': r'(?:^|[\s.])[a-z0-9-]+\.gcdn\.co(?:\s|$)'}

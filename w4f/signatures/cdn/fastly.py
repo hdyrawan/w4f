@@ -13,7 +13,7 @@ VENDOR = {'name': 'fastly', 'deployment': 'cloud', 'ranges_complete': True,
              'via': 'fastly'},
  'cert': 'fastly',
  'cname': 'fastly\\.net|fastlylb\\.net|\\.fastly-edge\\.com(?:\\s|$)',
- 'ptr': 'fastly\\.net',
+ 'ptr': r'(?:^|[\s.])fastly\.net(?:\s|$)',
  'nets': [
   '23.235.32.0/20', '43.249.72.0/22', '90.98.0.0/17', '90.98.128.0/18',
   '103.244.50.0/24', '103.245.222.0/23', '103.245.224.0/24', '104.156.80.0/20',

@@ -8,4 +8,4 @@ CDNetworks-hosted sites is a SHARED marker (also on Wangsu) — NOT used.
 """
 
 VENDOR = {'name': 'cdnetworks',
- 'cname': r'cdngc\.net|cdnetworks\.com'}
+ 'cname': r'(?:^|[\s.])(?:[a-z0-9-]+\.)?(?:cdngc\.net|cdnetworks\.com)(?:\s|$)'}

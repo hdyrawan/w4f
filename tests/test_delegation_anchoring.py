@@ -1,0 +1,61 @@
+"""Delegation-signal (CNAME/PTR) anchoring: a vendor domain must match only as a
+proper domain suffix, never as a bare substring. Guards the substring-FP class found
+in the 2026-12-31 delegation audit — e.g. `cloudfront.net` matching `notcloudfront.net`
+or `cloudfront.net.evil.com`, or bare `edgeone` matching `stoneedgeonetwork.com`.
+Each attack is a misattribution (the worst error), so a false POSITIVE here is a bug.
+"""
+
+import pytest
+
+from w4f.scanner import fingerprint
+
+
+def _hits(cname=None, ptr=None):
+    r = {"ips": ["203.0.113.9"], "cname": [cname] if cname else [],
+         "ptr": [ptr] if ptr else [],
+         "tls": {"http": {"headers": {"server": "zzz"}, "set-cookie-list": []}, "cert": {}}}
+    return {m["vendor"] for m in fingerprint(r)}
+
+
+# (vendor, a real CNAME that MUST match, [attack strings that must NOT match])
+CNAME_CASES = [
+    ("aws-cloudfront", "d111abcdef8.cloudfront.net",
+     ["notcloudfront.net", "cloudfront.net.evil.com", "prefix-cloudfront.net"]),
+    ("akamai", "e1234.dscx.akamaiedge.net",
+     ["xakamaiedge.com", "akamaiedge.net.evil.com", "notakamai.net"]),
+    ("akamai", "a.example.com.edgekey-staging.net", []),  # -staging must still match
+    ("imperva", "x.incapdns.net", ["myimpervadns.attacker.org", "incapdns.evil.com"]),
+    ("bunny", "x.b-cdn.net", ["notbunnycdn.com", "b-cdn.net.evil.com"]),
+    ("squarespace", "ext.squarespace.com", ["squarespace.com.evil.org", "notsquarespace.com"]),
+    ("tencent-edgeone", "host.example.com.eo.dnse4.com", ["stoneedgeonetwork.com", "myedgeone.example.com"]),
+    ("tencent-edgeone", "foo.cdn.dnsv1.com.cn", []),  # shared Tencent delegation must still match
+    ("aws-elb", "x.us-east-1.elb.amazonaws.com", ["elb.amazonaws.com.evil.net"]),
+    ("sakura", "x.sakura.ne.jp", ["sakura.ne.jp.evil.com"]),
+    ("gcore", "x.gcdn.co", ["fakegcdn.co", "gcdn.co.evil.com"]),
+]
+
+# (vendor, a real PTR that MUST match, [attack strings that must NOT match])
+PTR_CASES = [
+    ("akamai", "a23-45.deploy.static.akamaitechnologies.com", ["xakamaiy.example.com"]),
+    ("cloudflare", None, ["xcloudflarey.example.com"]),
+    ("imperva", "incapdns.net", ["xincapy.example.com"]),
+    ("tencent-edgeone", "edgeone.dnse4.com", ["xedgeoney.example.com"]),
+    ("fastly", "x.fastly.net", ["notfastly.net.evil.com"]),
+    ("google-gfe", "xx-yy-zz.1e100.net", ["x1e100.net.evil.com"]),
+    ("aws-global-accelerator", "x.awsglobalaccelerator.com", ["awsglobalaccelerator.com.evil.org"]),
+]
+
+
+@pytest.mark.parametrize("vendor,real,attacks", CNAME_CASES)
+def test_cname_matches_real_rejects_substring(vendor, real, attacks):
+    assert vendor in _hits(cname=real), f"{vendor} must match real CNAME {real}"
+    for a in attacks:
+        assert vendor not in _hits(cname=a), f"{vendor} must NOT match {a}"
+
+
+@pytest.mark.parametrize("vendor,real,attacks", PTR_CASES)
+def test_ptr_matches_real_rejects_substring(vendor, real, attacks):
+    if real is not None:
+        assert vendor in _hits(ptr=real), f"{vendor} must match real PTR {real}"
+    for a in attacks:
+        assert vendor not in _hits(ptr=a), f"{vendor} must NOT match {a}"

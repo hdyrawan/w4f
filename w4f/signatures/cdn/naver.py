@@ -8,4 +8,4 @@ Verified 2026-08-15 on vendor properties and customer deployments.
 
 VENDOR = {'name': 'naver',
  'headers': {'server': r'nfront'},
- 'cname': r'nheos\.com|naverncp\.com'}
+ 'cname': r'(?:^|[\s.])(?:[a-z0-9-]+\.)?(?:nheos\.com|naverncp\.com)(?:\s|$)'}

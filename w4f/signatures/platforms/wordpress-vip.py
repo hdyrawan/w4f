@@ -11,7 +11,7 @@ Observed on multiple customer deployments.
 VENDOR = {'name': 'wordpress-vip', 'deployment': 'cloud',
  'headers': {'x-powered-by': r'^wordpress vip',
              'x-rq': r'^[a-z]{3}\d+ \d+ \d+ \d+$'},
- 'cname': r'go-vip\.net',
+ 'cname': r'(?:^|[\s.])[a-z0-9-]+\.go-vip\.net(?:\s|$)',
  'nets': [
   '192.0.66.0/24',
  ]}

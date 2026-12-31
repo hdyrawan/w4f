@@ -12,4 +12,4 @@ wswebcdn.cn added v0.1.43.
 
 VENDOR = {'name': 'wangsu', 'deployment': 'cloud',
  'headers': {'via': r'uproxy', 'x-via': r'uproxy'},
- 'cname': r'wscdns\.com|wscvip\.cn|wswebpic\.com|wsglb\d*\.com|wswebcdn\.cn'}
+ 'cname': r'(?:^|[\s.])(?:wscdns\.com|wscvip\.cn|wswebpic\.com|wsglb\d*\.com|wswebcdn\.cn)(?:\s|$)'}

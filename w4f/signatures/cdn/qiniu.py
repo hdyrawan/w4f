@@ -6,4 +6,4 @@ Observed on customer deployments.
 """
 
 VENDOR = {'name': 'qiniu', 'deployment': 'cloud',
- 'cname': r'qiniudns\.com|qiniucdn\.com'}
+ 'cname': r'(?:^|[\s.])(?:[a-z0-9-]+\.)?(?:qiniudns\.com|qiniucdn\.com)(?:\s|$)'}
