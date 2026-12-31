@@ -486,3 +486,25 @@ def test_requires_gates_are_wellformed():
                     assert spec.get("re"), f"{name}: {kind} requires needs re"
                 if spec.get("re"):
                     re.compile(spec["re"])  # raises on a bad pattern
+
+
+def test_carrier_ranges_never_fall_in_an_origin_range():
+    # The carrier-confirmed PROTECTED branch (exposure._carrier_edge) and PR #31's
+    # origin-range bypass detection (exposure._in_origin_range / the edge-range
+    # exclusion of origin deployments) were developed on separate branches and
+    # merged into the same assess(). They stay compatible ONLY while no edge
+    # carrier (a vendor named in any `runs_on`) publishes a range that also sits
+    # inside an origin provider's range — otherwise a carrier-fronted platform IP
+    # could be read as an exposed origin instead of PROTECTED. Guard that property
+    # directly, so a future origin-range signature can't reintroduce the clash.
+    from w4f.exposure import _in_origin_range
+    from w4f.vendors import vendor_nets
+    carriers = {c for r in VENDORS.values() for c in (r.get("runs_on") or [])}
+    clashes = []
+    for c in carriers:
+        for net in vendor_nets(c):
+            # sample the network+broadcast addresses — a containment clash shows at the edges
+            for probe in {str(net.network_address), str(net.broadcast_address)}:
+                if _in_origin_range(probe):
+                    clashes.append(f"{c} {net} overlaps an origin range at {probe}")
+    assert not clashes, "carrier/origin range clash(es): " + "; ".join(clashes)
