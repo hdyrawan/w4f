@@ -616,3 +616,112 @@ def test_cert_weak_crypto_orthogonal_to_verdict():
     assert attribute(h).get("vendor") == "cloudflare"
     assert EXP.assess(h)["exposure"] == EXP.PROTECTED
     assert EXP.cert_weak_crypto(h["tls"]["cert"])
+
+
+# --- carrier-confirmed PROTECTED for platform-hosted sites (finding #1) --------
+# A platform that carries a server: header (Netlify/Vercel/GitHub-Pages) stays the
+# primary vendor; the real carrier edge it runs_on is demoted to attribution
+# `related` with HARD netblock evidence. assess() must USE that evidence (PROTECTED)
+# instead of reporting EDGE_UNVERIFIED, but only under a strict gate so it never
+# manufactures a false PROTECTED.
+
+def _carrier_host(headers, ips, cname=None, ptr=None):
+    r = {"host": "www.example.com", "hostport": "www.example.com:443", "port": 443,
+         "ips": ips, "cname": cname or [], "ptr": ptr or [], "cert": {},
+         "tls": {"tls_version": "TLSv1.3", "mtls": False, "cert": {},
+                 "http": {"status": "HTTP/1.1 200 OK", "headers": headers,
+                          "set-cookie-list": []}}}
+    r["verdict"] = fingerprint(r)
+    r["attribution"] = attribute(r)
+    return r
+
+
+def test_protected_via_carrier_netlify_on_aws_ga():
+    r = _carrier_host({"server": "Netlify", "x-nf-request-id": "1"}, ["75.2.60.5"])
+    out = EXP.assess(r)
+    assert out["exposure"] == EXP.PROTECTED
+    assert "aws-global-accelerator" in out["reason"]
+    assert out.get("confirmed_by") == "carrier netblock (aws-global-accelerator)"
+
+
+def test_protected_via_carrier_vercel_on_aws_ga():
+    r = _carrier_host({"server": "Vercel", "x-vercel-id": "a"}, ["75.2.60.5"])
+    assert EXP.assess(r)["exposure"] == EXP.PROTECTED
+
+
+def test_protected_via_carrier_github_pages_on_fastly():
+    r = _carrier_host({"server": "GitHub.com", "x-github-request-id": "a"},
+                      ["151.101.0.10"], cname=["app.github.io"])
+    assert EXP.assess(r)["exposure"] == EXP.PROTECTED
+
+
+def test_own_range_protected_not_shadowed_by_carrier():
+    # github-pages on ITS OWN published range stays PROTECTED with the own-range
+    # reason — the carrier branch must not shadow a plain own-range PROTECTED.
+    r = _carrier_host({"server": "GitHub.com", "x-github-request-id": "a"},
+                      ["185.199.108.153"], cname=["app.github.io"])
+    out = EXP.assess(r)
+    assert out["exposure"] == EXP.PROTECTED
+    assert "carrier" not in out["reason"]
+
+
+def test_carrier_not_fired_on_spoofed_platform_header_over_ec2():
+    # Server: Netlify spoofed on a raw EC2 box — the carrier is not in range, so
+    # `related` has no netblock carrier and the gate cannot invent PROTECTED.
+    r = _carrier_host({"server": "Netlify", "x-nf-request-id": "1"},
+                      ["13.197.169.144"],
+                      ptr=["ec2-13-197-169-144.ap-northeast-1.compute.amazonaws.com"])
+    assert EXP.assess(r)["exposure"] != EXP.PROTECTED
+
+
+def test_carrier_not_fired_when_platform_ip_out_of_carrier_range():
+    r = _carrier_host({"server": "Netlify", "x-nf-request-id": "1"}, ["203.0.113.9"])
+    assert EXP.assess(r)["exposure"] != EXP.PROTECTED
+
+
+# --- structural over-firing guards (crafted attribution) -----------------------
+def _crafted(primary, related, ips):
+    return {"host": "www.example.com", "hostport": "www.example.com:443", "port": 443,
+            "ips": ips, "cname": [], "ptr": [], "cert": {},
+            "tls": {"tls_version": "TLSv1.3", "mtls": False, "cert": {},
+                    "http": {"status": "HTTP/1.1 200 OK", "headers": {}, "set-cookie-list": []}},
+            "verdict": [], "attribution": {"vendor": primary, "state": "ATTRIBUTED",
+                                           "basis": ["header"], "related": related}}
+
+
+def test_carrier_role_origin_is_blocked():
+    # a carrier recorded with role=origin (an origin cloud, not an edge) must not
+    # confer PROTECTED even if netblock-confirmed.
+    r = _crafted("netlify", [{"vendor": "aws-global-accelerator", "role": "origin",
+                              "basis": ["netblock"]}], ["75.2.60.5"])
+    assert EXP.assess(r)["exposure"] != EXP.PROTECTED
+
+
+def test_carrier_addon_is_blocked():
+    r = _crafted("netlify", [{"vendor": "aws-global-accelerator", "role": "edge",
+                              "basis": ["netblock"], "addon": True}], ["75.2.60.5"])
+    assert EXP.assess(r)["exposure"] != EXP.PROTECTED
+
+
+def test_carrier_header_only_basis_is_blocked():
+    # carrier named only by a spoofable header (no netblock in basis) — blocked.
+    r = _crafted("netlify", [{"vendor": "aws-global-accelerator", "role": "edge",
+                              "basis": ["headers"]}], ["75.2.60.5"])
+    assert EXP.assess(r)["exposure"] != EXP.PROTECTED
+
+
+def test_carrier_primary_does_not_run_on_it():
+    # primary (imperva) does not runs_on the carrier — an unrelated edge in
+    # `related` must not confer PROTECTED on it.
+    r = _crafted("imperva", [{"vendor": "aws-global-accelerator", "role": "edge",
+                              "basis": ["netblock"]}], ["75.2.60.5"])
+    out = EXP.assess(r)
+    assert out.get("confirmed_by") != "carrier netblock (aws-global-accelerator)"
+
+
+def test_carrier_basis_claims_netblock_but_ip_out_of_range():
+    # the authoritative membership test (_ip_in_edge_range), not the basis label,
+    # decides: a lying basis=['netblock'] with an out-of-range IP is blocked.
+    r = _crafted("netlify", [{"vendor": "aws-global-accelerator", "role": "edge",
+                              "basis": ["netblock"]}], ["203.0.113.9"])
+    assert EXP.assess(r)["exposure"] != EXP.PROTECTED

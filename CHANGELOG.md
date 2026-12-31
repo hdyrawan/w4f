@@ -10,8 +10,15 @@ publish — see AGENTS.md).
 Hardening bundle: proactive-audit fixes, a ReDoS class, raw-wire-parser
 robustness, and CI/diff fail-closed behaviour. All changes were caught by
 internal audits and four adversarial bug-hunts, not field reports; validated
-against the full offline suite (benchmark 100% state / 100% vendor / 0% FP). No
-detection-calibration change (those await a live sweep). Bundled as one release.
+against the full offline suite (benchmark 100% state / 100% vendor / 100%
+exposure / 0% FP). Bundled as one release.
+
+> **One item is staged but gated:** the carrier-confirmed PROTECTED fix below is
+> a detection-calibration change. It is designed, offline-tested and
+> benchmark-gated, but per AGENTS.md trap #10 it MUST pass a live diverse sweep
+> (the validation protocol: platform-on-carrier hosts flip EDGE_UNVERIFIED →
+> PROTECTED and ZERO hosts move DIRECT/ORIGIN_EXPOSED → PROTECTED) before this
+> release is tagged. It is a separable commit — defer or drop it to ship the rest.
 
 ### Security
 - **ReDoS in seven delegation regexes.** CNAME/PTR rules (akamai, chinacache,
@@ -27,6 +34,17 @@ detection-calibration change (those await a live sweep). Bundled as one release.
   cert reorder how its name renders (CVE-2021-42574 class). They are now dropped.
 
 ### Fixed
+- **Platform-hosted sites confirmed by their carrier edge are PROTECTED, not
+  "spoofable"** *(staged — requires live validation before release; see note
+  above)*. A platform that carries a `server:` header (Netlify, Vercel,
+  GitHub-Pages) stays the primary vendor while its real carrier edge
+  (AWS Global Accelerator, Fastly) is demoted to `related` with HARD netblock
+  evidence. Exposure now uses that evidence: when the platform's own range can't
+  place the IP but a carrier it `runs_on` is netblock-confirmed on the resolved
+  address, the host is PROTECTED. Strictly gated (carrier must be an edge role,
+  not an add-on; netblock-authoritative, not header; and in the platform's
+  declared `runs_on`) so a spoofed header, an out-of-range IP, or an origin
+  cloud never confers a false PROTECTED.
 - **A non-covering certificate no longer masks an exposed origin.** A cert that
   does not cover the scanned host (`cert_mismatch`) was counted as HARD evidence
   and suppressed `ORIGIN_EXPOSED`; it is now excluded from the HARD basis (a

@@ -304,6 +304,49 @@ def _rrset_origin(result: dict, vendor: str) -> dict | None:
                    "outside every edge range — reachable directly, bypassing it"}
 
 
+def _carrier_edge(result: dict, att: dict) -> str | None:
+    """The attributed platform's OWN range cannot place the IP, but a CARRIER it
+    ``runs_on`` IS netblock-confirmed on the resolved address — so the platform is
+    genuinely fronted by that carrier edge (PROTECTED), not merely header-named.
+    Returns the carrier vendor name, or None.
+
+    A platform that speaks for itself (Netlify/Vercel/GitHub-Pages carry a
+    ``server:`` header) stays the primary ``vendor``; the attribution engine then
+    demotes the real carrier edge into ``related`` with HARD ``netblock``
+    evidence that ``assess`` otherwise discards. Deliberately narrow — reuses the
+    attribution the scan already produced and the same membership test the
+    primary gets. Each clause blocks a distinct false-PROTECTED:
+
+      (a) a real EDGE role, not an origin layer or a bot add-on
+          -> blocks an origin cloud / an add-on masquerading as the edge;
+      (b) HARD, AUTHORITATIVE evidence: the resolved IP is actually inside the
+          carrier's PUBLISHED range (``_ip_in_edge_range is True``, with
+          ``netblock`` in its basis as corroboration), never a spoofable header
+          -> blocks a header-only carrier and a spoofed platform header on a raw
+          origin (the carrier simply is not in range);
+      (c) the attributed primary genuinely ``runs_on`` the carrier
+          -> blocks an unrelated edge that merely co-occurs in ``related``.
+    """
+    from w4f.vendors import VENDORS
+    primary = att.get("vendor")
+    if not primary:
+        return None
+    runs_on = set((VENDORS.get(primary) or {}).get("runs_on") or [])
+    if not runs_on:
+        return None
+    for rc in att.get("related") or []:
+        name = rc.get("vendor")
+        if name not in runs_on:                            # (c)
+            continue
+        if rc.get("role") != "edge" or rc.get("addon"):    # (a)
+            continue
+        if "netblock" not in (rc.get("basis") or []):      # (b) corroboration
+            continue
+        if _ip_in_edge_range(result, name) is True:        # (b) authoritative membership
+            return name
+    return None
+
+
 def assess(result: dict) -> dict:
     """Single-host exposure assessment (no peer context)."""
     att = result.get("attribution") or ATT.attribute(result)
@@ -404,6 +447,21 @@ def assess(result: dict) -> dict:
         detail = f" ({block_vendor})" if block_vendor and block_vendor != vendor else ""
         out["reason"] = f"{vendor} returned its own block page{detail} — proven inline"
         out["confirmed_by"] = f"block-page ({block_src})"
+        return out
+
+    # The platform's OWN range could not place the IP, but a carrier edge it
+    # runs_on IS netblock-confirmed on the resolved address: the platform is
+    # genuinely fronted by that carrier (Netlify/Vercel/GitHub-Pages on AWS
+    # Global Accelerator / Fastly), so PROTECTED — using the HARD netblock
+    # evidence already recorded in `related` rather than discarding it. Placed
+    # BEFORE the ORIGIN_EXPOSED check so a provably in-range carrier IP can never
+    # be mis-accused as an exposed origin.
+    carrier = _carrier_edge(result, att)
+    if carrier:
+        out["exposure"] = PROTECTED
+        out["reason"] = (f"resolved IP is inside {carrier}'s published edge range — "
+                         f"the carrier {vendor} runs on; protected by the carrier edge")
+        out["confirmed_by"] = f"carrier netblock ({carrier})"
         return out
 
     # Edge named but the IP is NOT in its range (or the vendor has no ranges).
