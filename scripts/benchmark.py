@@ -25,7 +25,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from w4f.attribution import attribute          # noqa: E402
 from w4f.exposure import assess                 # noqa: E402
-from w4f.scanner import fingerprint             # noqa: E402
+from w4f.scanner import detect_interception, fingerprint  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -46,6 +46,12 @@ def load_corpus() -> list[dict]:
 
 def run(case: dict) -> dict:
     r = dict(case["observations"])
+    # Mirror probe_one's pipeline: a cert re-signed by an inspection CA on the
+    # scanner's path is detected here, so attribute() can report INTERCEPTED.
+    # Without this the harness skips that step and scores such a case UNKNOWN.
+    intercept = detect_interception(r.get("cert") or {})
+    if intercept:
+        r["interception"] = intercept
     r["verdict"] = fingerprint(r)
     r["attribution"] = attribute(r)
     r["exposure"] = assess(r)
