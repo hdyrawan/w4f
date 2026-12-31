@@ -146,7 +146,7 @@ def _row2(label: str, value: str) -> str:
 # is ownership evidence, "hdr" alone is a string anyone can set.
 _CAT_ABBR = {
     "netblock": "net", "cert": "cert", "cname": "cname",
-    "ptr": "ptr", "headers": "http", "cookies": "cookie",
+    "ptr": "ptr", "headers": "http", "http2": "h2", "cookies": "cookie",
 }
 def _hp(r: dict) -> str:
     """host:port label tolerant of result trees that predate ``hostport``."""
