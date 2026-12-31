@@ -74,6 +74,15 @@ python3 w4f.pyz --target example.com
 The `.pyz` runs in stdlib-only mode (no certificate or DNS-alias signals);
 `pipx install "w4f[full]"` gives the complete signal set.
 
+Prefer a container? Build and run it with the full signal set, no Python setup:
+
+```bash
+docker build -t w4f .
+docker run --rm w4f --target example.com
+```
+
+The image runs as a non-root user and makes only outbound DNS/TLS/HTTP.
+
 ## Usage
 
 ```bash

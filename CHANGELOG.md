@@ -130,6 +130,11 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
   so "does w4f detect X?" is answerable (and search-indexable) without a scan.
   Built by `scripts/gen_coverage.py` from the live table and guarded by a
   freshness test, so it cannot drift from the signatures. Linked from the README.
+- **Dockerfile.** A container build for zero-Python-setup use (`docker build -t w4f
+  . && docker run --rm w4f --target example.com`). Multi-stage on `python:3.12-slim`,
+  ships the full extra (cryptography + dnspython) for the complete signal set, runs
+  as a non-root user, ~226 MB. Build-verified (`--version`, `--list-signatures`,
+  both optional deps importable, non-root).
 
 ### Internal
 - `AGENTS.md` trap #14 documents the delegation-regex ReDoS pattern and the rule

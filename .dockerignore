@@ -1,0 +1,16 @@
+.git
+.github
+tests
+docs
+scripts
+dist
+build
+*.egg-info
+__pycache__
+**/__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+*.pyz
+CHANGELOG.md
+AGENTS.md
