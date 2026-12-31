@@ -1441,19 +1441,22 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
         _ch = r.get("cert_health")
         if _ch in ("expired", "expiring"):
             _cd = ((r.get("tls") or {}).get("cert") or r.get("cert") or {}).get("days_remaining")
+            # a reloaded/cross-version result may carry a non-numeric days_remaining
+            # alongside a stored cert_health; abs() must not raise at render time
+            _num = isinstance(_cd, (int, float)) and _cd == _cd and abs(_cd) != float("inf")
             if _ch == "expired":
                 _rule("w4f/cert-expired", "cert-expired",
                       "the presented TLS certificate has passed its not-after "
                       "date — expired certificates break clients and signal an "
                       "unmaintained endpoint", "warning")
-                _msg = f"{host}: TLS certificate EXPIRED ({abs(_cd)}d ago)" if _cd is not None else f"{host}: TLS certificate expired"
+                _msg = f"{host}: TLS certificate EXPIRED ({abs(_cd)}d ago)" if _num else f"{host}: TLS certificate expired"
                 _lvl = "warning"
             else:
                 _rule("w4f/cert-expiring", "cert-expiring",
                       "the presented TLS certificate expires soon and has not "
                       "renewed — a failing renewal that will break the endpoint",
                       "note")
-                _msg = f"{host}: TLS certificate expires in {_cd}d" if _cd is not None else f"{host}: TLS certificate expiring soon"
+                _msg = f"{host}: TLS certificate expires in {_cd}d" if _num else f"{host}: TLS certificate expiring soon"
                 _lvl = "note"
             sarif_results.append({
                 "ruleId": f"w4f/cert-{_ch}",

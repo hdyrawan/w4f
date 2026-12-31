@@ -428,6 +428,34 @@ class TestSarifOutput:
         assert res["ruleId"] == "w4f/unknown-edge"
         assert res["level"] == "note"
 
+    def test_sarif_cert_message_never_crashes_on_non_numeric_days(self):
+        # a reloaded/cross-version result can carry a stored cert_health alongside
+        # a non-numeric days_remaining; the SARIF cert message must render (drop
+        # the day count) rather than raise on abs() at build time
+        from w4f.report import sarif_doc
+        import json
+        for bad in ("abc", "", float("nan"), float("inf"), None, [], {}):
+            results = [{
+                "host": "c.example.com", "hostport": "c.example.com:443",
+                "port": 443, "ips": ["1.2.3.4"], "cname": [], "mtls": False,
+                "attribution": {"state": "UNKNOWN"}, "cert_health": "expired",
+                "tls": {"tls_version": "TLSv1.3",
+                        "http": {"status": "HTTP/1.1 200 OK"},
+                        "cert": {"days_remaining": bad}},
+                "verdict": [], "block": None, "error": None,
+            }]
+            doc = json.loads(sarif_doc(results))   # must not raise
+            msgs = [r["message"]["text"] for r in doc["runs"][0]["results"]
+                    if "cert" in r.get("ruleId", "")]
+            assert msgs and "expired" in msgs[0].lower()
+            assert "d ago)" not in msgs[0]          # no bogus day count
+        # a real negative day count still renders the count
+        results[0]["tls"]["cert"]["days_remaining"] = -45
+        doc = json.loads(sarif_doc(results))
+        msg = next(r["message"]["text"] for r in doc["runs"][0]["results"]
+                   if "cert" in r.get("ruleId", ""))
+        assert "45d ago" in msg
+
 
 class TestPassiveBlockDetection:
     """A WAF that blocks the NORMAL request has already handed us its page —
