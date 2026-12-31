@@ -412,6 +412,25 @@ new output paths going through these.
     stress-tests every signature regex and fails if one exceeds 50ms, so a
     reintroduction is caught in CI. A bounded `(?:…)?` (optional single label) is
     fine — it cannot backtrack — but is equally redundant, so prefer omitting it.
+15. **The `http2` signal kind ships INERT — never populate it from a desk, only
+    from a live collision-validated sweep.** w4f passively captures the server's
+    HTTP/2 SETTINGS fingerprint for free during the handshake
+    (`result['tls']['http2']['fingerprint']`, a numeric-only string like
+    `1:4096,3:100|<window>|<frame-order>`) and the matcher supports an `http2`
+    signature key (weight 7, a corroborator OUTSIDE `HARD_CATEGORIES` — it never
+    outweighs netblock/cert/cname/ptr), but NO vendor ships an `http2` rule and a
+    guard test (`test_http2_signal.py::test_no_real_vendor_ships_http2_yet`) keeps
+    the table empty. This is deliberate: a stack fingerprint COLLIDES across every
+    vendor fronting the same nginx/Envoy/Go build, so a guessed per-vendor value
+    is a cross-vendor false positive waiting to happen. To promote one: collect
+    real fingerprints from a live diverse `--json` sweep (the field is already in
+    `--json`), confirm the value is distinctive to ONE edge and does not collide
+    (traps #10/#12 — the two-distinctive-CDN tie it exists to break is exactly
+    where a shared stack would mislead), set the final weight and decide whether it
+    may tip the weak-close-call rule, then add positive/negative/collision tests.
+    Keep the sweep data OUT of this repo (code-only rule). The fingerprint is
+    numeric-only, so the matcher's bare `re.search` (no `re.I`) is correct and NOT
+    a trap-#13 case bug — but if the capture format ever gains letters, revisit.
 
 ## Verification
 
