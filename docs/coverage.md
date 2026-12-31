@@ -1,10 +1,10 @@
 # Detection coverage
 
-w4f passively identifies **161 products** — CDNs, WAFs, load balancers, gateways, bot-management add-ons and origin platforms. Each row lists the product, its role in the request path, and the passive signals that carry its detection (`block` is observed only under `--verify`).
+w4f passively identifies **162 products** — CDNs, WAFs, load balancers, gateways, bot-management add-ons and origin platforms. Each row lists the product, its role in the request path, and the passive signals that carry its detection (`block` is observed only under `--verify`).
 
 This page is generated from the signature table by `scripts/gen_coverage.py`; a test keeps it in step. To check coverage from the CLI instead: `w4f --list-signatures` (or `--list-signatures json`).
 
-## Edge (125)
+## Edge (126)
 
 Sits in front of the origin — a CDN, WAF, load balancer or gateway in the request path.
 
@@ -38,6 +38,7 @@ Sits in front of the origin — a CDN, WAF, load balancer or gateway in the requ
 | barracuda | cookie |
 | belugacdn | header, cookie |
 | bitninja | block(verify) |
+| bunkerweb | block(verify) |
 | bunny | cname, header |
 | bytedance | cname, header |
 | cachefly | cname, header |

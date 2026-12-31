@@ -93,6 +93,9 @@ def test_netscaler_real_server_still_matches():
     ("anubis", "<html><p>This website is running Anubis version v1.29.1.</p></html>"),
     # janusec default 403 block page carries the brand gateway string
     ("janusec", "<html><h1>JANUSEC</h1>Reason: XSS Attack, Policy ID: 3, by Janusec Application Gateway</html>"),
+    # bunkerweb default error.html / antibot interstitial carry brand-unique utm strings
+    ("bunkerweb", "<html><a href='https://www.bunkerweb.io/?utm_campaign=self&utm_source=bwerror'>BunkerWeb</a></html>"),
+    ("bunkerweb", "<html><a href='https://www.bunkerweb.io/?utm_campaign=self&utm_source=bwantibot'>BunkerWeb</a></html>"),
 ])
 def test_block_positive(vendor, body):
     got = _block(body)
@@ -103,6 +106,13 @@ def test_block_positive(vendor, body):
 
 def test_block_negative_healthy_body():
     assert _block("<html><body>Welcome to our shop</body></html>", "HTTP/1.1 200 OK") is None
+
+
+def test_block_bunkerweb_bare_mention_does_not_match():
+    # collision: a blog/doc page that merely NAMES BunkerWeb (no utm tracking
+    # string) must NOT be reported as a BunkerWeb block page.
+    body = "<html><body>We deployed BunkerWeb last week; here is our review.</body></html>"
+    assert _block(body, "HTTP/1.1 403 Forbidden") is None
 
 
 @pytest.mark.parametrize("body", [

@@ -24,6 +24,21 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
 > truly warrants. They are separable commits — defer or drop to ship the rest.
 
 ### Added
+- **BunkerWeb (`bunkerweb`).** The nginx-based self-hosted reverse-proxy WAF
+  (ModSecurity + OWASP CRS default-on; on-prem class), added from scratch from
+  the vendor's own v1.6.20 source. It deliberately STRIPS its own identifiers on
+  healthy responses (`REMOVE_HEADERS` defaults to `Server X-Powered-By …`;
+  random session-cookie name), so it has no passive header/cookie tell — the
+  identity is on its default block/challenge page, which a default install
+  serves on a 403 (`INTERCEPTED_ERROR_CODES` default includes 403). A `--verify`
+  block rule keys on two brand-unique tracking strings (`utm_source=bwerror`,
+  `utm_source=bwantibot`), NOT the bare word "bunkerweb" — so a page merely
+  naming the product does not false-positive (collision test included).
+  Evaluated open-appsec (Check Point OSS WAF — real but opt-in `x-chkp-csrf-token`
+  cookie, silent `response-code-only` by default, and the cookie is shared with
+  commercial CloudGuard AppSec → deferred, attribution-ambiguous/low-yield) and
+  Coraza (OWASP ModSecurity successor — REJECTED: an in-process library whose
+  `deny` returns a bare 403 with no brand header/body/cookie, OpenRASP precedent).
 - **Janusec Application Gateway (`janusec`).** The self-hosted Go reverse-proxy
   WAF / 5-Second-Shield / OAuth gateway (same on-prem class as `anubis`), added
   from scratch from the vendor's own v1.6.1 source — three brand-distinctive,
