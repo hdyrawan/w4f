@@ -605,3 +605,16 @@ class TestPipelineInput:
                                 "https://good.example.com:8443/"])
         assert "ok.example.com" in out
         assert "good.example.com:8443" in out
+
+
+def test_http_status_code_parses_reason_phrase_less_throttle():
+    # A rate-limiting edge may answer "HTTP/1.1 429" with no reason phrase; the
+    # throttle backoff must still see 429/503 (the old " (\d{3}) " needed a
+    # trailing space and silently returned None, so --delay never engaged).
+    from w4f.cli import _http_status_code
+    def r(status):
+        return {"tls": {"http": {"status": status}}}
+    assert _http_status_code(r("HTTP/1.1 429")) == 429
+    assert _http_status_code(r("HTTP/2 503")) == 503
+    assert _http_status_code(r("HTTP/1.1 200 OK")) == 200
+    assert _http_status_code(r("")) is None

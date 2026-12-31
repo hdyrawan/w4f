@@ -134,7 +134,7 @@ def _http_status_code(result: dict) -> int | None:
     """Extract the numeric HTTP status from a probe result, if any."""
     try:
         status = ((result.get("tls") or {}).get("http") or {}).get("status") or ""
-        m = re.search(r" (\d{3}) ", status)
+        m = re.search(r"\s(\d{3})(?:\s|$)", status)   # reason phrase is optional; match scanner-side
         return int(m.group(1)) if m else None
     except Exception:
         return None

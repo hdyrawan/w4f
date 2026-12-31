@@ -147,3 +147,22 @@ def test_hostname_case_difference_is_the_same_host():
     assert d["added"] == [] and d["removed"] == []
     assert d["regressions"] == 1
     assert d["changed"][0]["hostport"] == "d.example.com:443"   # real, not lowered key
+
+
+def test_diff_results_total_on_malformed_but_list_baseline():
+    # A CI gate must fail CLOSED: a baseline that is a JSON list of dicts but
+    # whose fields are the wrong shape (non-string hostport, or a sub-object that
+    # is a string instead of a dict) must NOT crash diff_results with a traceback
+    # (exit 1, read by CI as "a host errored") — the diff stays total.
+    good = [{"hostport": "a:443", "exposure": {"exposure": "PROTECTED"}}]
+    malformed = [
+        [{"hostport": 12345, "exposure": {"exposure": "PROTECTED"}}],
+        [{"hostport": "a:443", "exposure": "PROTECTED"}],      # exposure not a dict
+        [{"hostport": "a:443", "attribution": "x"}],           # attribution not a dict
+        [{"hostport": "a:443", "tls": "TLSv1.3"}],             # tls not a dict
+        [{"hostport": "a:443", "exposure": {"exposure": "PROTECTED"},
+          "attribution": ["not", "a", "dict"]}],
+    ]
+    for bad in malformed:
+        assert isinstance(diff.diff_results(bad, good), dict)
+        assert isinstance(diff.diff_results(good, bad), dict)

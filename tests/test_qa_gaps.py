@@ -161,3 +161,18 @@ def test_degraded_mode_collects_ptr_via_gethostbyaddr(monkeypatch):
     assert resolve("host.example")["ptr"] == []
     monkeypatch.setattr(sc.socket, "gethostbyaddr", lambda ip: (ip, [], [ip]))
     assert resolve("host.example")["ptr"] == []
+
+
+def test_probe_one_interpretation_failure_does_not_raise(monkeypatch):
+    # attribute()/exposure run after probe_one's try/except so an errored host
+    # still gets interpreted — but a bug there must not raise OUT of probe_one and
+    # abort the whole concurrent sweep ("never raise on a probe"). A guarded
+    # failure degrades to an empty attribution/exposure on that one host.
+    import w4f.scanner as sc
+    monkeypatch.setattr(sc, "attribute", lambda r: (_ for _ in ()).throw(RuntimeError("boom")))
+    r = sc.probe_one("nonexistent.invalid:443", "/", 2.0, False)
+    # the guarantee: it RETURNED (did not raise) and degraded the one host's
+    # interpretation to empty rather than taking down the whole sweep.
+    assert isinstance(r, dict)
+    assert r.get("attribution") == {}
+    assert isinstance(r.get("exposure"), dict)   # exposure also guarded/attempted

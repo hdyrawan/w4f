@@ -32,15 +32,23 @@ _EXPOSED_STATES = frozenset({"DIRECT", "ORIGIN_EXPOSED"})
 
 
 def _att(r: dict) -> dict:
-    return r.get("attribution") or {}
+    x = r.get("attribution")
+    return x if isinstance(x, dict) else {}
+
+
+def _exp_dict(r: dict) -> dict:
+    x = r.get("exposure")
+    return x if isinstance(x, dict) else {}
 
 
 def _exposure(r: dict) -> str:
-    return (r.get("exposure") or {}).get("exposure") or "UNKNOWN"
+    return _exp_dict(r).get("exposure") or "UNKNOWN"
 
 
 def _spki(r: dict) -> str | None:
-    return ((r.get("tls") or {}).get("cert") or {}).get("spki_sha256")
+    tls = r.get("tls")
+    cert = tls.get("cert") if isinstance(tls, dict) else None
+    return cert.get("spki_sha256") if isinstance(cert, dict) else None
 
 
 def _host_changes(old: dict, new: dict) -> list[dict]:
@@ -67,14 +75,14 @@ def _host_changes(old: dict, new: dict) -> list[dict]:
                     "old": o_exp, "new": n_exp})
 
     # A host that newly became inconsistent, or newly leaked an origin candidate.
-    o_inc = bool((old.get("exposure") or {}).get("inconsistent"))
-    n_inc = bool((new.get("exposure") or {}).get("inconsistent"))
+    o_inc = bool(_exp_dict(old).get("inconsistent"))
+    n_inc = bool(_exp_dict(new).get("inconsistent"))
     if n_inc and not o_inc:
         out.append({"field": "inconsistent", "severity": REGRESSION,
                     "old": False, "new": True})
-    o_oc = {c.get("name") for c in (old.get("exposure") or {}).get("origin_candidates") or []
+    o_oc = {c.get("name") for c in _exp_dict(old).get("origin_candidates") or []
             if isinstance(c, dict)}
-    n_oc = {c.get("name") for c in (new.get("exposure") or {}).get("origin_candidates") or []
+    n_oc = {c.get("name") for c in _exp_dict(new).get("origin_candidates") or []
             if isinstance(c, dict)}
     # drop a None name (a nameless candidate carries nothing actionable, and a
     # malformed/old baseline mixing None with a real name would crash sorted())
@@ -116,8 +124,8 @@ def diff_results(old: list[dict], new: list[dict]) -> dict:
     # lowercase a bare `--target` host, so `D.Example:443` vs `d.example:443`
     # across runs is the SAME host — keying it exactly would show removed+added
     # and MISS the regression (the dangerous direction for a monitoring gate).
-    o_by = {r["hostport"].lower(): r for r in old if isinstance(r, dict) and r.get("hostport")}
-    n_by = {r["hostport"].lower(): r for r in new if isinstance(r, dict) and r.get("hostport")}
+    o_by = {str(r["hostport"]).lower(): r for r in old if isinstance(r, dict) and r.get("hostport")}
+    n_by = {str(r["hostport"]).lower(): r for r in new if isinstance(r, dict) and r.get("hostport")}
     # display the real (current, else baseline) hostport, not the lowercased key
     added = sorted(n_by[k]["hostport"] for k in set(n_by) - set(o_by))
     removed = sorted(o_by[k]["hostport"] for k in set(o_by) - set(n_by))

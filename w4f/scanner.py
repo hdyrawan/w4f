@@ -1203,6 +1203,15 @@ def _required_signals_ok(rules: dict, headers: dict, set_cookies: list,
 
 
 _CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+# Unicode bidi controls + zero-width / format characters. ANSI (C0/C1) stripping
+# does not touch these — they are legitimate code points — but a cert field is
+# real Unicode (unlike latin-1 headers), so a hostile issuer/SAN can embed a
+# right-to-left override (U+202E) to REORDER how its name renders in the
+# terminal / --md / --html report (Trojan-Source, CVE-2021-42574), or a
+# zero-width space to hide a lookalike. A fingerprinter's job is to show the
+# name as it IS, so drop them: LRM/RLM/ZW* (200b-200f), embeddings/overrides
+# (202a-202e), word-joiner/invisibles (2060-2064), isolates (2066-2069), BOM.
+_BIDI_ZW_RE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
 
 
 def sanitize_text(value) -> str:
@@ -1211,12 +1220,14 @@ def sanitize_text(value) -> str:
     Headers, cookies, titles and cert names come from the remote host and are
     later printed to a terminal / written to reports. Raw ESC/BEL/CSI bytes
     would let a hostile target rewrite the operator's screen (ANSI escape
-    injection), so they never leave the parser.
+    injection), so they never leave the parser. Unicode bidi/zero-width controls
+    (a Trojan-Source reorder of a cert name) are dropped for the same reason.
     """
     # tab/CR/LF become spaces (a lone "\n" survives the CRLF header split and
     # would forge extra lines in --md/terminal output); other controls go.
-    return _CTRL_RE.sub("", str(value).replace("\t", " ").replace("\r", " ")
-                        .replace("\n", " "))
+    out = _CTRL_RE.sub("", str(value).replace("\t", " ").replace("\r", " ")
+                       .replace("\n", " "))
+    return _BIDI_ZW_RE.sub("", out)
 
 
 def parse_http_response(data: bytes) -> dict:
@@ -1730,7 +1741,20 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
     # (state, primary candidate, alternatives). Additive — `verdict` keeps
     # its exact shape, so existing --json/--csv/--sarif consumers are
     # unaffected. Runs even on the failure path so an errored host still
-    # reports whatever independent evidence survived.
-    result["attribution"] = attribute(result)
-    result["exposure"] = _exposure_assess(result)
+    # reports whatever independent evidence survived. Guarded so a bug in the
+    # interpretation of ONE host (an unexpected signature/result shape) cannot
+    # raise out of probe_one and abort the whole concurrent sweep — "never raise
+    # on a probe" extends to the interpretation layer, not just the I/O.
+    try:
+        result["attribution"] = attribute(result)
+    except Exception as e:
+        result["attribution"] = {}
+        result.setdefault("error", f"attribution failed: {e}")
+        result.setdefault("error_class", "other")
+    try:
+        result["exposure"] = _exposure_assess(result)
+    except Exception as e:
+        result["exposure"] = {}
+        result.setdefault("error", f"exposure failed: {e}")
+        result.setdefault("error_class", "other")
     return result

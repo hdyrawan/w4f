@@ -299,3 +299,14 @@ def test_md_escapes_markdown_link_and_image_injection():
     assert _md("![p](https://attacker.example/x.png)") == "!\\[p\\](https://attacker.example/x.png)"
     # ordinary text with brackets is still readable (renders as literal brackets)
     assert _md("ClientHello [TLS1.3]") == "ClientHello \\[TLS1.3\\]"
+
+
+def test_sanitize_text_strips_bidi_and_zero_width():
+    # A cert field is real Unicode (unlike latin-1 headers), so a hostile issuer
+    # could embed a right-to-left override (Trojan-Source) to reorder how its
+    # name renders, or a zero-width char to hide a lookalike. sanitize_text drops
+    # them (the C0/C1 control strip does not — these are legitimate code points).
+    from w4f.scanner import sanitize_text
+    out = sanitize_text("GoodCA\u202e moc.liveE\u200b\ufeff\u2066x\u2069")
+    assert not any(c in out for c in "\u202e\u200b\ufeff\u2066\u2069")
+    assert "GoodCA" in out and "moc.liveE" in out  # visible text preserved
