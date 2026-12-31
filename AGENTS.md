@@ -373,6 +373,25 @@ new output paths going through these.
     migration ambiguity where UNKNOWN/AMBIGUOUS is the HONEST verdict. Inflating
     a header weight there would only force a confident wrong winner over real
     ambiguity, the exact failure the weak-close-call rule prevents.
+13. **Cookie matching is case-SENSITIVE; header matching is NOT.** `fingerprint()`
+    matches header values with `re.search(hre, val, re.I)` but cookies with a bare
+    `re.search(cre, cval)` — no `re.I`. So a cookie rule whose literal case does not
+    match the case the server actually sends silently matches NOTHING (a trap-#6
+    "ships but never fires"), while the DNS/cert/header verdicts still work, so the
+    host just looks WAF-free. This shipped TWICE: `airlock`'s `^al_sess=` (lowercase)
+    missed the real `AL_SESS-S`/`AL_SESS_IXOP-S` cookies (v0.20.0), and `f5`'s
+    `^bigipserver`/`^F5_` missed the canonical mixed-case `BIGipServer<pool>` and
+    lowercase `f5_cspm` (v0.21.0) — the latter is exactly the "whole fleet looks
+    unprotected" failure. FIX a case bug by prefixing the pattern with `(?i)`
+    (`(?i)^bigipserver`), NOT by flipping cookie matching case-insensitive
+    engine-wide: a whole-corpus audit showed f5 was the ONLY real-world case bug,
+    and `^TS[a-fA-F0-9]{6,12}=` (f5) is DELIBERATELY case-sensitive (bare `ts…=` is a
+    common non-F5 cookie), so a global `re.I` would loosen it in an unaudited way.
+    No clean auto-lint exists — a legitimately case-sensitive uppercase pattern
+    (`^MRHSession`, `^TS…`) is indistinguishable from a bug by shape alone — so the
+    guard is: when you add or edit a cookie rule, write the literal in the case the
+    server sends, or prefix `(?i)`; a lowercase rule for a mixed-case cookie is the
+    bug.
 
 ## Verification
 

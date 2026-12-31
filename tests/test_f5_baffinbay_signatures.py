@@ -39,8 +39,8 @@ def test_f5_ltm_surfaces_above_origin_as_edge():
     assert "apache" in [c["vendor"] for c in a.get("layers", [])]
 
 
-def test_f5_ts_cookie_still_matches_after_reorder():
-    # the TS cookie (unchanged) must still fire — guards the index-3 reference.
+def test_f5_ts_cookie_still_matches():
+    # the TS cookie (unchanged, still cookies[3]) must still fire.
     assert _has(_r(cookies=["TS01234567=0123456789abcdef0123456789abcdef"]), "f5")
 
 
