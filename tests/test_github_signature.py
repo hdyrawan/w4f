@@ -4,7 +4,7 @@ from w4f.attribution import attribute
 from w4f.scanner import fingerprint
 
 
-def _probe(headers, ips=("8.8.8.8",), cname=()):
+def _probe(headers, ips=("45.33.0.1",), cname=()):
     r = {"host": "h", "hostport": "h:443", "port": 443, "ips": list(ips),
          "cname": list(cname), "ptr": [], "error": None,
          "tls": {"tls_version": "TLSv1.3", "mtls": False,

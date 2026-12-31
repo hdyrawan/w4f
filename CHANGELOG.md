@@ -5,6 +5,26 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [Unreleased]
+
+### Fixed
+- **Google edge (GFE) attribution — gstatic and Google's static front end no
+  longer read as `UNKNOWN`.** A live sweep surfaced a host served from
+  `142.251.0.0/16` with `server: sffe` (Google Static Front End) and no PTR
+  reported UNKNOWN: `google-gfe` required a `gws|gfe|esf` server string OR a
+  `1e100.net` PTR, and a Google Trust Services cert alone is correctly too weak
+  (GTS is a public CA). Three changes close it, strongest-evidence-first:
+  - `google-gfe` now carries Google's **authoritative published edge netblock** —
+    `goog.json` MINUS `cloud.json` (Google's documented way to isolate its own
+    services from Google Cloud *customer* ranges), kept fresh by
+    `scripts/check_ranges.py`. A customer VM (a `cloud.json` range,
+    `*.bc.googleusercontent.com`) is therefore excluded and stays `google-cloud`
+    (an origin), never the GFE edge — 0 cross-vendor overlap.
+  - `sffe` added to the Google server-string set, and being inside the published
+    range now satisfies the attribution gate (unspoofable, the strongest signal).
+  - test fixtures that used `8.8.8.8` as a "neutral" IP now use `45.33.0.1`:
+    8.8.8.8 is Google Public DNS and is (correctly) inside the new range.
+
 ## [0.32.1] — 2026-12-31
 
 ### Changed

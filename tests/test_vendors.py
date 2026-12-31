@@ -375,7 +375,7 @@ class TestNewSignatures:
 def _fingerprint_result(headers=None, cookies=None, cname=None, ptr=None, ips=None, cert=None):
     from w4f.scanner import fingerprint
     return fingerprint({
-        "ips": ips or ["8.8.8.8"],
+        "ips": ips or ["45.33.0.1"],  # real public IP in no vendor net (8.8.8.8 is Google)
         "cname": cname or [],
         "ptr": ptr or [],
         "cert": cert or {},

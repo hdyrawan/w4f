@@ -5,15 +5,17 @@ Note on addresses: RFC-5737 documentation ranges (192.0.2/198.51.100/203.0.113)
 are deliberately NOT globally routable, so `ipaddress.is_global` is False for
 them and the guard (which only judges globally-routable IPs) never fires on
 them. The guard's real-world input is a public VPS IP, so these tests use
-8.8.8.8 — a universally-known public IP that is not in any CDN's range — as the
-stand-in for "a real public IP that is not this vendor's edge".
+45.33.0.1 — a real, globally-routable IP that is not in any vendor's range — as
+the stand-in for "a real public IP that is not this vendor's edge". (8.8.8.8 was
+used here until google-gfe gained Google's published ranges — 8.8.8.8 is Google.)
 """
 import ipaddress
 
 from w4f.attribution import attribute
 from w4f.scanner import fingerprint
 
-NOT_A_CDN_IP = "8.8.8.8"          # global, not in Cloudflare/Fastly ranges
+NOT_A_CDN_IP = "45.33.0.1"        # a real public IP in no vendor range (NOT Google)
+#   (8.8.8.8 was used here but it is Google Public DNS, in google-gfe's range)
 CF_IP = "104.18.0.10"             # inside Cloudflare's published 104.16.0.0/13
 FASTLY_IP = "151.101.1.1"         # inside Fastly's 151.101.0.0/16
 

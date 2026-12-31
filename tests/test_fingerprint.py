@@ -117,6 +117,36 @@ class TestRealWorldPositives:
         )
         assert "google-gfe" in [m["vendor"] for m in fingerprint(r)]
 
+    def test_google_gfe_sffe_in_range(self):
+        # gstatic: server "sffe" (Static Front End), no PTR, inside Google's
+        # published edge range + a GTS cert. A live sweep reported this UNKNOWN
+        # before sffe and the netblock were added.
+        r = _result(
+            ips=["142.251.153.120"],
+            headers={"server": "sffe", "alt-svc": 'h3=":443"'},
+            cert={"issuer_org": "Google Trust Services"},
+        )
+        assert "google-gfe" in [m["vendor"] for m in fingerprint(r)]
+
+    def test_google_gfe_netblock_alone(self):
+        # a host inside Google's published edge range is google-gfe even with no
+        # server string or PTR — the netblock is authoritative and unspoofable.
+        r = _result(ips=["142.251.153.120"], headers={})
+        assert "google-gfe" in [m["vendor"] for m in fingerprint(r)]
+
+    def test_gcp_customer_vm_not_google_gfe(self):
+        # collision gate: a Google Cloud CUSTOMER VM (a cloud.json range,
+        # PTR *.bc.googleusercontent.com) is an origin (google-cloud), never the
+        # google-gfe edge — this is exactly what goog MINUS cloud excludes.
+        r = _result(
+            ips=["35.190.0.1"],
+            headers={"server": "nginx"},
+            ptr=["1.0.190.35.bc.googleusercontent.com"],
+        )
+        names = [m["vendor"] for m in fingerprint(r)]
+        assert "google-cloud" in names
+        assert "google-gfe" not in names
+
     def test_arvancloud_request_id_header(self):
         # ArvanCloud's concrete response header must name the edge (the old
         # "x-arvan-*" glob key was matched by exact lookup and never fired).
@@ -162,7 +192,7 @@ class TestNegatives:
 
     def test_plain_nginx_ip_not_waf(self):
         # A plain nginx host on a NON-vendor IP must not claim any WAF/CDN
-        r = _result(ips=["8.8.8.8"], headers={"server": "nginx"})
+        r = _result(ips=["45.33.0.1"], headers={"server": "nginx"})
         names = [m["vendor"] for m in fingerprint(r)]
         assert names == ["nginx"]
 
