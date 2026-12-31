@@ -16,6 +16,25 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.21.0] — 2026-12-31
+
+### Fixed
+- **F5 BIG-IP was silently missed on its canonical cookie.** The engine matches
+  cookies case-sensitively (response headers get `re.I`, cookies do not), but the
+  `f5` rules were `^bigipserver` / `^F5_` — the wrong case for the real
+  `BIGipServer<pool>` persistence cookie and the lowercase `f5_cspm` cookie, so
+  neither ever matched (trap-#6 "ships but never fires", the class AGENTS.md warns
+  makes "a whole fleet look unprotected"). Now `(?i)^bigipserver` / `(?i)^f5_`.
+  A live sweep showed 8 hosts gain F5: 2 UNKNOWN→f5 and 6 where the F5 LTM now
+  surfaces as the edge above an haproxy/nginx/iis origin. 0 regressions.
+
+### Added
+- **Baffin Bay Networks** (`baffinbay`) — cloud WAF / DDoS reverse proxy
+  (Stockholm). Detected by its vendor-exclusive `Server: baffin-bay-inlet` header;
+  weighted like `f5-distributed-cloud`'s `volt-adc` since the token is exclusive.
+  Found in the same case-audit: resolves 3 hosts, including a multi-tier stack
+  where the true front WAF was previously mislabelled as an inner load balancer.
+
 ## [0.20.0] — 2026-12-31
 
 ### Fixed

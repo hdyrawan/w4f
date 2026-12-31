@@ -8,5 +8,5 @@ VENDOR = {'name': 'f5',
             'vendor': 'f5-asm', 'priority': 30},
            {'title': r'^request rejected', 'vendor': 'f5-asm', 'priority': 31}], 'deployment': 'on-prem',
  'headers': {'server': 'bigip|big-ip', 'x-wa-info': None, 'x-cnection': None},
- 'cookies': ['^bigipserver', '^MRHSession', '^F5_', '^TS[a-fA-F0-9]{6,12}='],
+ 'cookies': ['(?i)^bigipserver', '^MRHSession', '(?i)^f5_', '^TS[a-fA-F0-9]{6,12}='],
  'cert': 'f5 networks'}
