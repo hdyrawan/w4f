@@ -521,3 +521,51 @@ class TestErroredHostStillShowsEvidence:
         out = fmt_compact_block(r)
         assert "connect failed" in out
         assert "unknown — no signature matched" not in out
+
+
+class TestRenderRobustnessNeverRaises:
+    """Contract: a renderer must never raise on a malformed/foreign/reloaded
+    result tree (AGENTS.md "never raise at render time"; the same discipline as
+    the days_remaining and bad-port guards). One bad host must not kill the whole
+    report. None of these shapes occurs in a live scan — they guard the public
+    renderer functions against hand-crafted / cross-version / merged result trees.
+    """
+
+    @staticmethod
+    def _r(**over):
+        r = {"host": "h.example.com", "hostport": "h.example.com:443", "port": 443,
+             "ips": ["1.2.3.4"], "cname": [], "ptr": [], "error": None,
+             "attribution": {"state": "UNKNOWN", "vendor": None, "score": 0, "basis": []},
+             "tls": {"tls_version": "TLSv1.3", "alpn": "h2", "mtls": False, "cert": {},
+                     "http": {"status": "HTTP/1.1 200 OK", "headers": {}, "set-cookie-list": []}}}
+        for k, v in over.items():
+            r[k] = v
+        return r
+
+    def test_non_string_status_does_not_crash_table_or_block(self):
+        from w4f.report import fmt_summary_table, fmt_block
+        r = self._r(); r["tls"]["http"]["status"] = 200   # bare int, not a status line
+        # the default table must still render every row
+        assert "h.example.com" in fmt_summary_table([r])
+        assert fmt_block(r)                                # no raise
+
+    def test_non_numeric_days_remaining_does_not_crash_block_or_md(self):
+        from w4f.report import fmt_block, md_doc
+        r = self._r(); r["tls"]["cert"] = {"days_remaining": "abc", "subject": "CN=x"}
+        assert fmt_block(r)
+        assert md_doc([r])
+        # a real negative count still renders as a clean integer (not 45.0)
+        r2 = self._r(); r2["tls"]["cert"] = {"days_remaining": -45}
+        blk = fmt_block(r2)
+        assert "45d ago" in blk and "45.0" not in blk
+
+    def test_non_string_ip_does_not_crash_csv(self):
+        from w4f.report import csv_doc
+        r = self._r(); r["ips"] = ["1.2.3.4", None, 1234]
+        assert "h.example.com" in csv_doc([r])            # no raise
+
+    def test_verdict_missing_vendor_or_evidence_does_not_crash(self):
+        from w4f.report import fmt_verdict, md_doc
+        assert fmt_verdict([{"categories": ["headers"]}])            # no 'vendor'
+        r = self._r(); r["verdict"] = [{"categories": ["headers"]}]
+        assert md_doc([r])                                           # no 'vendor'/'evidence'

@@ -231,7 +231,7 @@ def fmt_verdict(verdict: list[dict]) -> str:
     if not verdict:
         return "unknown-edge (no signature matched)"
     return ", ".join(
-        f"{m['vendor']}({m.get('confidence', 0)}%, {_basis(m)})" for m in verdict
+        f"{m.get('vendor') or '?'}({m.get('confidence', 0)}%, {_basis(m)})" for m in verdict
     )
 
 
@@ -280,15 +280,16 @@ def fmt_block(r: dict) -> str:
         pf = ", ".join(r["cert_mismatch"].get("presented_for") or [])
         lines.append(_row("!cert", _wrap(
             f"does NOT cover {r['host']} — presented for: {pf[:70]}", _CRIT)))
-    if cert.get("days_remaining") is not None:
+    _d = _finite_num(cert.get("days_remaining"))
+    if _d is not None:
         from w4f import exposure as EXP
-        _d = cert.get("days_remaining")
+        _di = int(_d) if _d == int(_d) else _d       # 45, not 45.0
         _span = (f"{cert.get('not_before','')[:10]} -> {cert.get('not_after','')[:10]}"
-                 f"  ({_d}d left)")
+                 f"  ({_di}d left)")
         if _d < 0:
-            lines.append(_row("!cert", _wrap(f"EXPIRED {abs(_d)}d ago  {_span}", _CRIT)))
+            lines.append(_row("!cert", _wrap(f"EXPIRED {abs(_di)}d ago  {_span}", _CRIT)))
         elif _d <= EXP.CERT_SOON_DAYS:
-            lines.append(_row("!cert", _wrap(f"EXPIRES in {_d}d  {_span}", _YELLOW)))
+            lines.append(_row("!cert", _wrap(f"EXPIRES in {_di}d  {_span}", _YELLOW)))
         else:
             lines.append(_row("  valid", _span))
     if r.get("cert_weak"):
@@ -325,7 +326,7 @@ def fmt_block(r: dict) -> str:
 
     http = tls.get("http")
     if http:
-        status = http.get("status", "-")
+        status = str(http.get("status", "-") or "-")
         # truncate long error tails like "( _ssl.c:2578)" — the useful part is
         # the alert name, not the C source location.
         if status.startswith("ERROR:"):
@@ -469,9 +470,23 @@ def _flags(r: dict) -> list[str]:
     return [_wrap(t, c) for t, c in _flag_tokens(r)]
 
 
+def _finite_num(x):
+    """x as a finite float, or None. Renderers must never raise at render time
+    on a reloaded/cross-version/hand-crafted result where a numeric field is a
+    string, None, NaN or Inf (the same contract cert_weak_crypto / cert_health
+    uphold). A numeric string like "45" still coerces to a real number."""
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    return None if v != v or v in (float("inf"), float("-inf")) else v
+
+
 def _status_code(r: dict) -> str:
     """Bare HTTP status code for the table ("200"/"403"/"ERR"/"-")."""
-    status = ((r.get("tls") or {}).get("http") or {}).get("status") or ""
+    # status may be a non-string (a bare 200) in a foreign/reloaded result tree;
+    # coerce before matching so one bad host does not crash the whole table.
+    status = str(((r.get("tls") or {}).get("http") or {}).get("status") or "")
     if not status:
         return "-"
     if status.startswith("ERROR"):
@@ -1111,15 +1126,16 @@ def _fmt_md_block(r: dict) -> str:
         lines.append(f"- **Cert issuer**: {_md(cert.get('issuer'))}")
     if cert.get("san"):
         lines.append(f"- **SAN**: {_md(cert.get('san'))}")
-    if cert.get("days_remaining") is not None:
+    _d = _finite_num(cert.get("days_remaining"))
+    if _d is not None:
         from w4f import exposure as EXP
-        _d = cert.get("days_remaining")
+        _di = int(_d) if _d == int(_d) else _d
         _span = (f"{cert.get('not_before','')[:10]} → {cert.get('not_after','')[:10]} "
-                 f"({_d}d left)")
+                 f"({_di}d left)")
         if _d < 0:
-            lines.append(f"- **Valid**: ⚠️ **EXPIRED {abs(_d)}d ago** — {_span}")
+            lines.append(f"- **Valid**: ⚠️ **EXPIRED {abs(_di)}d ago** — {_span}")
         elif _d <= EXP.CERT_SOON_DAYS:
-            lines.append(f"- **Valid**: ⚠️ **expires in {_d}d** — {_span}")
+            lines.append(f"- **Valid**: ⚠️ **expires in {_di}d** — {_span}")
         else:
             lines.append(f"- **Valid**: {_span}")
     if r.get("cert_weak"):
@@ -1142,7 +1158,8 @@ def _fmt_md_block(r: dict) -> str:
                      if _attribution(r).get("state") == ATT.STATE_UNKNOWN
                      else "- **Verdict**:")
         for m in ver:
-            lines.append(f"  - {_md(m['vendor'])} — " + _md("; ".join(m["evidence"])))
+            lines.append(f"  - {_md(m.get('vendor') or '?')} — "
+                         + _md("; ".join(str(e) for e in (m.get("evidence") or []))))
     else:
         lines.append("- **Verdict**: no CDN/WAF signature matched (unknown edge)")
     blk = r.get("block")
@@ -1229,8 +1246,8 @@ def csv_doc(results: list[dict]) -> str:
         w.writerow([_csv_safe(c) for c in [
             r.get("host") or r.get("hostport", ""),
             r.get("port", ""),
-            ", ".join(r.get("ips", []) or []),
-            ", ".join(r.get("cname", []) or []),
+            ", ".join(str(x) for x in (r.get("ips") or [])),
+            ", ".join(str(x) for x in (r.get("cname") or [])),
             top.get("vendor", ""),
             top.get("confidence", ""),
             top.get("signals", ""),
