@@ -245,6 +245,24 @@ class TestHostportValidation:
         ok, msg = _validate_hostport("api.example.com:8443")
         assert ok and msg == ""
 
+    def test_invalid_port_rejected_not_silently_defaulted(self):
+        # an out-of-range or non-numeric port is a typo; it must be dropped with
+        # a message, never silently scanned on 443 (the old split_hostport
+        # fallback). Covers >65535, non-digit, 0, and negative.
+        for bad in ("api.example.com:99999", "api.example.com:abc",
+                    "api.example.com:0", "api.example.com:-1"):
+            ok, msg = _validate_hostport(bad)
+            assert not ok and "port" in msg, bad
+
+    def test_valid_and_empty_port_and_ipv6_still_pass(self):
+        # the port check must not break valid ports, a bare trailing colon
+        # (default 443), or IPv6 literals (bracketed and bare multi-colon).
+        for good in ("api.example.com:443", "api.example.com:8443",
+                     "api.example.com:", "api.example.com",
+                     "[2001:db8::1]:443", "[2001:db8::1]", "2001:db8::1"):
+            ok, _ = _validate_hostport(good)
+            assert ok, good
+
     def test_empty_rejected(self):
         ok, msg = _validate_hostport("")
         assert not ok and "empty" in msg

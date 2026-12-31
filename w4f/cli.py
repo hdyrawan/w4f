@@ -56,6 +56,14 @@ def _validate_hostport(hostport: str) -> tuple[bool, str]:
         return False, "control character in target"
     if "://" in h:
         return False, "URI scheme not allowed (hostname only)"
+    # a single-colon target whose port part is present but not a valid
+    # 1–65535 port is a typo (e.g. host:99999, host:abc); reject it instead of
+    # letting split_hostport silently fall back to 443 and scan the wrong port.
+    # (bracketed [v6]:port and bare multi-colon IPv6 literals are left alone.)
+    if not h.startswith("[") and h.count(":") == 1:
+        _hp, _, _ps = h.partition(":")
+        if _ps and not (_ps.isdigit() and 0 < int(_ps) < 65536):
+            return False, f"invalid port {_ps!r} (want 1–65535)"
     host, _port = split_hostport(h)
     if len(host) > _MAX_HOST_LEN:
         return False, f"hostname too long ({len(host)} > {_MAX_HOST_LEN})"
