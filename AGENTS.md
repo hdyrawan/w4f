@@ -327,23 +327,6 @@ new output paths going through these.
     very calibration. Hints stay a pure observation; only the ECH public_name
     (a vetted edge identity, via the dedicated `ech` field) earns attribution
     weight from the HTTPS RR.
-12. **A backend is an ORIGIN; tagging it `deployment: cloud` makes it a rival
-    EDGE that masks the real one.** `role_of()` maps every `deployment: cloud`
-    vendor to the `edge` role. Object storage (aws-s3) and PaaS app hosting
-    (azure-app-service) are where the app LIVES, not what fronts it — yet both
-    shipped as `cloud`. The cost is not just a wrong role: a weak backend "edge"
-    (S3's `server: AmazonS3`, App Service's `ARRAffinity` cookie) TIES the real
-    edge below the ambiguity floor, so a CloudFront/Cloudflare/F5-fronted host
-    whose distinctive operational header (`x-amz-cf-id`, `cf-ray`) scores only 7
-    is dragged to UNKNOWN by the weak-close-call rule. A live sweep surfaced 19
-    such false-UNKNOWNs (plus 29 App Service hosts mislabelled `edge`). Fixed
-    v0.18.0 by setting both to `deployment: origin`. Lesson: classify by what the
-    product IS (origin/edge/add-on), and remember a mislabelled origin does not
-    just carry the wrong role — it actively suppresses the correct edge. NOTE a
-    residual gap left for a focused follow-up: a distinctive operational header
-    still scores a generic 7, so a genuine CDN-vs-CDN header tie (x-amz-cf-id vs
-    x-served-by) can still read AMBIGUOUS/UNKNOWN; weighting distinctive
-    operational headers above a settable `server:` string is the next step.
 11. **A bot-management vendor is an ADD-ON, not a rival to the CDN edge.**
     `role_of()` maps every `deployment: cloud` vendor to the `edge` role, so a
     bot-manager (datadome, perimeterx, kasada, …) competes for "the edge" with
@@ -368,6 +351,23 @@ new output paths going through these.
     field kept the headline-output surface untouched — the add-on renders in the
     verbose RELATED section like any other. Every bot+edge host now attributes the
     edge with the bot as an add-on; validated regression-free across every sweep.
+12. **A backend is an ORIGIN; tagging it `deployment: cloud` makes it a rival
+    EDGE that masks the real one.** `role_of()` maps every `deployment: cloud`
+    vendor to the `edge` role. Object storage (aws-s3) and PaaS app hosting
+    (azure-app-service) are where the app LIVES, not what fronts it — yet both
+    shipped as `cloud`. The cost is not just a wrong role: a weak backend "edge"
+    (S3's `server: AmazonS3`, App Service's `ARRAffinity` cookie) TIES the real
+    edge below the ambiguity floor, so a CloudFront/Cloudflare/F5-fronted host
+    whose distinctive operational header (`x-amz-cf-id`, `cf-ray`) scores only 7
+    is dragged to UNKNOWN by the weak-close-call rule. A live sweep surfaced 19
+    such false-UNKNOWNs (plus 29 App Service hosts mislabelled `edge`). Fixed
+    v0.18.0 by setting both to `deployment: origin`. Lesson: classify by what the
+    product IS (origin/edge/add-on), and remember a mislabelled origin does not
+    just carry the wrong role — it actively suppresses the correct edge. NOTE a
+    residual gap left for a focused follow-up: a distinctive operational header
+    still scores a generic 7, so a genuine CDN-vs-CDN header tie (x-amz-cf-id vs
+    x-served-by) can still read AMBIGUOUS/UNKNOWN; weighting distinctive
+    operational headers above a settable `server:` string is the next step.
 
 ## Verification
 
