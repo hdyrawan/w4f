@@ -5,6 +5,24 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.30.3] — 2026-12-31
+
+### Fixed
+- **A malformed port in a redirect or a target URL no longer crashes the run.**
+  `urlsplit(...).port` is a property that raises `ValueError` on an out-of-range
+  (`:99999`) or non-numeric (`:abc`) port. Two paths read it directly, bypassing
+  the `valid_port`/`split_hostport` guards used elsewhere: (1) the redirect-
+  following loop in `http_get` — a hostile or misconfigured `Location: https://
+  host:99999/` escaped `http_get` (whose contract is "never raises"), which
+  mislabelled a *successful* TLS handshake as a TLS failure and silently disabled
+  all HTTP header/cookie fingerprinting for the host (the "looks unprotected"
+  failure, reachable by a crafted redirect); (2) `_host_from_token`, shared by
+  stdin and `--target-file` — a single bad-port URL line aborted the entire run
+  at parse time. Both now read the port guarded: a malformed redirect port stops
+  redirect-following and keeps the current response; a malformed target URL is
+  passed through so target validation rejects it loudly. Found by an adversarial
+  scanner review and a sibling audit; regression tests on both paths.
+
 ## [0.30.2] — 2026-12-31
 
 ### Fixed
