@@ -237,23 +237,26 @@ def _query_https_rr(host: str) -> dict | None:
     # Everything here is server-controlled DNS text: strip control characters at
     # parse time (ANSI-escape injection via a hostile HTTPS RR), exactly as
     # headers/cookies/cert names are. Keep hints that still parse as IPs.
-    for r in ans:
-        text = r.to_text()
-        m = re.search(r'alpn="([^"]+)"', text)
-        if m:
-            out["alpn"] = [sanitize_text(a)[:16] for a in m.group(1).split(",") if a][:8]
-        m = re.search(r'ipv4hint="([^"]+)"', text)
-        if m:
-            out["ipv4hint"] = _valid_ips(m.group(1).split(","), 4)
-        m = re.search(r'ipv6hint="([^"]+)"', text)
-        if m:
-            out["ipv6hint"] = _valid_ips(m.group(1).split(","), 6)
-        m = re.search(r'ech(?:config)?="([^"]+)"', text)
-        if m:
-            out["ech"] = True
-            pn = _parse_ech_public_name(m.group(1))
-            out["ech_public_name"] = sanitize_text(pn)[:128] if pn else None
-        break                                    # first record is enough
+    try:
+        for r in ans:
+            text = r.to_text()
+            m = re.search(r'alpn="([^"]+)"', text)
+            if m:
+                out["alpn"] = [sanitize_text(a)[:16] for a in m.group(1).split(",") if a][:8]
+            m = re.search(r'ipv4hint="([^"]+)"', text)
+            if m:
+                out["ipv4hint"] = _valid_ips(m.group(1).split(","), 4)
+            m = re.search(r'ipv6hint="([^"]+)"', text)
+            if m:
+                out["ipv6hint"] = _valid_ips(m.group(1).split(","), 6)
+            m = re.search(r'ech(?:config)?="([^"]+)"', text)
+            if m:
+                out["ech"] = True
+                pn = _parse_ech_public_name(m.group(1))
+                out["ech_public_name"] = sanitize_text(pn)[:128] if pn else None
+            break                                # first record is enough
+    except Exception as e:                       # keep resolve() never-raise
+        log.debug("HTTPS RR parse failed for %s: %s", host, e)
     if not any((out["alpn"], out["ipv4hint"], out["ipv6hint"], out["ech"])):
         return None
     return out
@@ -306,9 +309,10 @@ def resolve(host: str) -> dict:
                     out["ptr"].append(str(r.target).rstrip("."))
             except Exception as e:
                 log.debug("PTR lookup failed for %s: %s", ip, e)
-        https = _query_https_rr(host)
-        if https:
-            out["https"] = https
+        if out["ips"]:                           # skip for a host that won't resolve
+            https = _query_https_rr(host)
+            if https:
+                out["https"] = https
     else:
         try:
             infos = socket.getaddrinfo(host, None)

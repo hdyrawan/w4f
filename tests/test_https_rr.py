@@ -104,6 +104,7 @@ def test_query_https_rr_sanitises_hostile_values(monkeypatch):
     assert out["ipv6hint"] == ["2606:4700::1"]                 # garbage dropped
 
 
+@pytest.mark.skipif(not sc.HAVE_DNS, reason="needs dnspython")
 def test_ech_public_name_control_chars_stripped(monkeypatch):
     # a public_name carrying a control byte must not reach output raw
     pn = "evil\x1b[0m.example"
