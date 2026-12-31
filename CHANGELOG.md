@@ -5,7 +5,7 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
-## [Unreleased]
+## [0.33.1] — 2026-12-31
 
 ### Fixed
 - **JD Cloud (`jd-cloud`) attribution.** A live sweep found `www.jdcloud.com`
