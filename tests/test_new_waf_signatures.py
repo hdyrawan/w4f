@@ -116,3 +116,18 @@ def test_aws_waf_awsalb_cookie_is_case_insensitive_and_gated():
     # ungated: a bare ALB cookie must NOT attribute aws-waf
     assert "aws-waf" not in _names(headers={"server": "nginx"},
                                    cookies=["AWSALB=xyz; Path=/"])
+
+
+@pytest.mark.parametrize("server,vendor,should_match", [
+    # Server-token signatures must anchor: a short vendor token must not match a
+    # non-vendor Server string that merely CONTAINS it (case-insensitive substring).
+    ("kong/3.4.0", "kong", True), ("hongkong-lb/1.0", "kong", False), ("KingKong-Proxy", "kong", False),
+    ("stgw", "tencent-gateway", True), ("fastgw/2.0", "tencent-gateway", False),
+    ("tlb", "bytedance", True), ("Hotlbox/1.0", "bytedance", False), ("my-tlb-cache", "bytedance", False),
+    ("gws", "google-gfe", True), ("ESF", "google-gfe", True), ("MyESFServer", "google-gfe", False),
+    # NOYB is a generic server-mask, not ModSecurity-exclusive — must not attribute.
+    ("mod_security", "modsecurity", True), ("NOYB", "modsecurity", False),
+])
+def test_server_token_over_breadth(server, vendor, should_match):
+    hit = vendor in _names(headers={"server": server})
+    assert hit is should_match, f"{server!r} vs {vendor}: expected {should_match}"

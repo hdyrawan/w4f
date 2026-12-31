@@ -124,10 +124,10 @@ _NETS = [
 ]
 
 VENDOR = {'name': 'google-gfe', 'deployment': 'cloud',
- 'headers': {'server': 'gws|gfe|esf|sffe'},
+ 'headers': {'server': r'^(?:gws|gfe|esf|sffe)(?:/|\s|$)'},
  'cert': 'google trust services',
  'ptr': r'(?:^|[\s.])[a-z0-9-]+\.1e100\.net(?:\s|$)',
  'nets': _NETS,
- 'requires': [{'kind': 'header', 'name': 'server', 're': 'gws|gfe|esf|sffe'},
+ 'requires': [{'kind': 'header', 'name': 'server', 're': r'^(?:gws|gfe|esf|sffe)(?:/|\s|$)'},
               {'kind': 'ptr', 're': r'(?:^|[\s.])[a-z0-9-]+\.1e100\.net(?:\s|$)'},
               {'kind': 'netblock', 'nets': _NETS}]}

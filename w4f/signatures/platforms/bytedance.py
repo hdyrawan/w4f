@@ -1,7 +1,7 @@
 """bytedance — platforms vendor signature. See _template.py for the schema."""
 
 VENDOR = {'name': 'bytedance', 'deployment': 'cloud',
- 'headers': {'server': 'tlb',
+ 'headers': {'server': r'^tlb(?:/|$)',
              'x-tt-logid': None,
              'x-tt-trace-id': None,
              'x-bytefaas-request-id': None},

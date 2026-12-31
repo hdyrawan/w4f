@@ -7,4 +7,4 @@ rejected by the specificity check (AGENTS.md step 4).
 """
 
 VENDOR = {'name': 'tencent-gateway', 'deployment': 'cloud',
- 'headers': {'server': 'stgw|trpc-gateway', 'x-upstream-latency': None}}
+ 'headers': {'server': r'^stgw(?:/|$)|trpc-gateway', 'x-upstream-latency': None}}
