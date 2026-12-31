@@ -181,10 +181,10 @@ def test_cross_host_grouping_never_merges_unrelated_orgs():
 
 
 def test_cross_host_grouping_does_flag_true_siblings():
-    a = _host(headers=CF_HDRS, ips=[CF_IP]); a["host"] = "www.bank.co.id"
-    b = _host(headers={"server": "nginx"}, ips=["203.0.113.9"]); b["host"] = "vpn.bank.co.id"
+    a = _host(headers=CF_HDRS, ips=[CF_IP]); a["host"] = "www.example.co.id"
+    b = _host(headers={"server": "nginx"}, ips=["203.0.113.9"]); b["host"] = "vpn.example.co.id"
     EXP.annotate([a, b])
-    assert b["exposure"]["inconsistent"] and "www.bank.co.id" in b["exposure"]["protected_siblings"]
+    assert b["exposure"]["inconsistent"] and "www.example.co.id" in b["exposure"]["protected_siblings"]
 
 
 def test_ip_literals_are_never_siblings():
