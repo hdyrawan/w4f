@@ -936,13 +936,21 @@ CONF_WEIGHTS = {
     "cname": 20,     # DNS delegation is intentional
     "ptr": 15,       # can be generic or missing
     "headers": 7,    # weak alone — anyone can set a header
+    "http2": 7,      # passive h2 SETTINGS fingerprint of the TLS-terminating
+                     # stack — a corroborator/tie-breaker, NOT hard evidence:
+                     # nginx/Envoy-based stacks collide across vendors, so it
+                     # never outweighs netblock/cert/cname/ptr. PROVISIONAL
+                     # weight — the final value (and whether it may tip the
+                     # weak-close-call rule for trap #12's two-distinctive-CDN
+                     # case) must be set from a live diverse sweep; no vendor
+                     # ships an `http2` signature until that calibration lands.
     "cookies": 3,    # weakest — easily fabricated
 }
 
 # Signal categories strongest-first — the order verdict['categories'] is
 # reported in, so a reader sees what the verdict actually rests on
 # ("netblock+cert" is hard evidence, "headers" alone is spoofable).
-CONF_CATEGORY_ORDER = ["netblock", "cert", "cname", "ptr", "headers", "cookies"]
+CONF_CATEGORY_ORDER = ["netblock", "cert", "cname", "ptr", "headers", "http2", "cookies"]
 
 
 def fingerprint(result: dict) -> list[dict]:
@@ -991,6 +999,12 @@ def fingerprint(result: dict) -> list[dict]:
     _pn = _https.get("ech_public_name")
     _ech_pn = _pn.strip().rstrip(".").lower() if isinstance(_pn, str) else ""
     ptrs = " ".join(result.get("ptr", [])).lower()
+    # Passive HTTP/2 SETTINGS fingerprint of the TLS-terminating stack, captured
+    # for free during the handshake (result['tls']['http2']['fingerprint'], a
+    # string like "1:4096,3:100|...|4"). Matched ONLY by a vendor's dedicated
+    # `http2` rule, as a corroborator/tie-breaker — see CONF_WEIGHTS["http2"].
+    _h2 = (result.get("tls") or {}).get("http2")
+    h2fp = str(_h2.get("fingerprint") or "") if isinstance(_h2, dict) else ""
     ips = []
     for ip in result.get("ips", []):
         try:
@@ -1075,6 +1089,11 @@ def fingerprint(result: dict) -> list[dict]:
             evidence.append(f"ptr: {first}")
             items.append({"category": "ptr", "detail": first})
             cats.add("ptr")
+        h2_re = rules.get("http2")
+        if h2_re and h2fp and re.search(h2_re, h2fp):
+            evidence.append(f"http2 fp: {h2fp[:60]}")
+            items.append({"category": "http2", "detail": h2fp[:60]})
+            cats.add("http2")
         in_vendor_range = False
         for net in vendor_nets(name):
             for ip, addr in ips:

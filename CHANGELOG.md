@@ -75,6 +75,19 @@ exposure / 0% FP). Bundled as one release.
   link/image injection; `_csv_safe` catches a whitespace-prefixed formula; a
   `:`-only header line and a hostile HTTPS-RR hint list are both bounded.
 
+### Added
+- **HTTP/2 SETTINGS fingerprint as a signal kind (plumbing only).** w4f already
+  captures the server's passive h2 SETTINGS fingerprint for free during the
+  handshake (`result['tls']['http2']['fingerprint']`) and prints it, but never
+  fed it into attribution. The matcher now supports an `http2` signal kind (schema
+  key, weight, category, matcher branch) so a vendor rule can key on it — a
+  corroborator/tie-breaker that never outweighs hard evidence (netblock/cert/
+  cname/ptr), aimed at the two-distinctive-CDN ambiguity in AGENTS.md trap #12.
+  **No vendor ships an `http2` rule yet:** the per-vendor fingerprint table and
+  the final weight require a live diverse sweep to calibrate (traps #10/#12), so
+  this change is inert until that lands — a guard test asserts the table stays
+  empty. (A malformed h2 observation is handled without raising.)
+
 ### Internal
 - `AGENTS.md` trap #14 documents the delegation-regex ReDoS pattern and the rule
   against reintroducing it.

@@ -75,6 +75,7 @@ CATEGORY_LABELS = {
     "cname": "CNAME",
     "ptr": "PTR",
     "headers": "HTTP",
+    "http2": "HTTP/2 fingerprint",
     "cookies": "Cookie",
 }
 
