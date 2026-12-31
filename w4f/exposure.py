@@ -200,8 +200,8 @@ def _origin_ips(outside: list, ptrs, ptr_by_ip) -> list:
     """Of `outside` (addresses outside every edge range), which are raw hosting
     origins? When per-IP reverse DNS (``ptr_by_ip``) is available each address is
     judged on ITS OWN PTR — so a CDN BYOIP address sharing the record is not
-    swept in with the real origin. Without it (degraded/no-dnspython mode, or an
-    older result) this falls back to the name-level rule: every out-of-range
+    swept in with the real origin. Without it (an older result, or
+    when per-IP reverse DNS was collected for no address) this falls back to the name-level rule: every out-of-range
     address when the NAME carries any origin PTR — the conservative, unchanged
     prior behaviour (a lead the human disambiguates, never a false accusation)."""
     if ptr_by_ip:
@@ -620,8 +620,8 @@ def origin_candidate(name: str, ips, ptrs, ptr_by_ip=None) -> dict | None:
 
     When per-IP reverse DNS (``ptr_by_ip``) is supplied, each out-of-range
     address is judged on ITS OWN PTR, so only the genuine origin addresses are
-    reported. Without it the finding is name-level (``scanner.resolve`` older
-    results, or no-dnspython mode): the origin PTR is attributed to the name and
+    reported. Without it the finding is name-level (older ``scanner.resolve``
+    results, or when no per-IP PTR was collected): the origin PTR is attributed to the name and
     every out-of-range address is reported for the human to disambiguate. For
     IPv6 this PTR requirement is load-bearing: edge IPv6 coverage is thin, so an
     out-of-table IPv6 counts as "outside range", and only the origin PTR

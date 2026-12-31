@@ -276,11 +276,19 @@ def test_status_pseudo_header_parses_without_reason_phrase():
     # aws-waf/CloudFront 403 is silently missed while status_is_blocking (which
     # splits on whitespace) still gates the block path. The two must agree.
     import re
-    from w4f.scanner import status_is_blocking
-    for line in ("HTTP/1.1 403 Forbidden", "HTTP/1.1 403", "HTTP/2 503"):
-        m = re.search(r"\s(\d{3})(?:\s|$)", line)
+    from w4f.scanner import status_is_blocking, _BLOCKING_STATUS
+    for line in ("HTTP/1.1 403 Forbidden", "HTTP/1.1 403", "HTTP/2 503",
+                 "HTTP/1.1 418 I'm a teapot", "HTTP/1.1 401 Unauthorized",
+                 "HTTP/1.1 200 OK"):
+        m = re.search(r"\s(\d{3})(?:\s|$)", line)       # the fingerprint() pseudo-header regex
         assert m, line
-        assert status_is_blocking(line) == (m.group(1) in ("403", "503", "429", "406", "401"))
+        # the pseudo-header extraction and the whitespace-split gate must agree on
+        # whether the status blocks — judged against the PRODUCTION set (which
+        # includes 418/419/494/501 and excludes 401), not a hand-rolled copy.
+        assert status_is_blocking(line) == (m.group(1) in _BLOCKING_STATUS)
+    # concrete guards against set drift: 418 blocks, 401 does not
+    assert status_is_blocking("HTTP/1.1 418 x")
+    assert not status_is_blocking("HTTP/1.1 401 Unauthorized")
 
 
 def test_md_escapes_markdown_link_and_image_injection():
