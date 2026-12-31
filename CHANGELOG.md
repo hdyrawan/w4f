@@ -16,6 +16,26 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.18.0] — 2026-12-31
+
+### Fixed
+- **Storage / PaaS backends are origins, not edges** — so they stop masking the
+  real CDN/WAF edge. A live sweep found hosts reported UNKNOWN (or mislabelled)
+  because a backend tagged `deployment: cloud` competed as a rival edge and tied
+  the real edge below the ambiguity floor:
+  - `aws-s3` (object storage) → `deployment: origin`. A CloudFront-fronted host
+    whose A record is the origin and whose response carries `x-amz-cf-id` +
+    `server: AmazonS3` now attributes **aws-cloudfront** (S3 as a layer), not
+    UNKNOWN.
+  - `azure-app-service` (PaaS app hosting) → `deployment: origin`, and its
+    redundant `azurefd.net` CNAME is dropped (that is Azure Front Door's edge
+    identity, already owned by `azure-frontdoor`). Cloudflare/F5-fronted App
+    Service hosts now attribute the real edge; a direct App Service host is an
+    honest `origin` instead of a false `edge`.
+  Differential over 8,178 corpus hosts: 19 UNKNOWN→ATTRIBUTED (real edges
+  unmasked: cloudflare, aws-cloudfront, fortiweb, f5) + 29 role corrections, 0
+  regressions. Benchmark unchanged.
+
 ## [0.17.0] — 2026-12-31
 
 ### Changed
