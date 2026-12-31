@@ -88,7 +88,14 @@ w4f --target-file hosts.txt --delay 0.5      # slow down for large lists
 
 For continuous monitoring, `--baseline old.json` compares the scan against a
 previous `--json` and reports regressions — a WAF that disappeared, a host that
-became origin-exposed, a rotated certificate — exiting 3 when one is found.
+became origin-exposed, a rotated certificate — exiting 3 when one is found. To
+gate a pipeline on a finding, `--fail-on` exits 4 when any host matches a
+condition (`origin-exposed`, `cert-expired`, `cert-weak`, `block`, `mtls`,
+`interception`, …):
+
+```bash
+w4f --target-json hosts.json --fail-on origin-exposed,cert-expired,cert-weak --quiet
+```
 
 Results can also be written as CSV, Markdown or SARIF. `w4f --help` lists every
 option, and the [output reference][output] covers the JSON fields, error classes
