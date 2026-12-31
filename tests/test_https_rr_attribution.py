@@ -1,5 +1,7 @@
-"""HTTPS-RR evidence feeding attribution (v0.17.0): the ECH public_name as a
-cname-class signal, and ipv4hint/ipv6hint as a netblock fallback. Offline."""
+"""HTTPS-RR evidence feeding attribution (v0.17.0): the vetted ECH public_name
+as a cname-class signal. ipv4hint/ipv6hint stay a pure observation and feed NO
+attribution — tests here also lock that a stray hint can neither disarm the
+ranges_contradict calibration nor manufacture a cross-vendor candidate. Offline."""
 
 from w4f.scanner import fingerprint
 
