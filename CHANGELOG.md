@@ -7,18 +7,21 @@ publish — see AGENTS.md).
 
 ## [0.37.0] — unreleased
 
-Hardening bundle: proactive-audit fixes, a ReDoS class, raw-wire-parser
-robustness, and CI/diff fail-closed behaviour. All changes were caught by
-internal audits and four adversarial bug-hunts, not field reports; validated
-against the full offline suite (benchmark 100% state / 100% vendor / 100%
-exposure / 0% FP). Bundled as one release.
+Hardening + correctness bundle: a ReDoS class and a Trojan-Source fix,
+raw-wire-parser and attribution-engine robustness (systematic fuzzing),
+CI/diff fail-closed behaviour, follow-up correctness fixes closing cases that
+still reproduced after 0.36.0 (pin evidence, unconfirmed-edge states,
+origin-range bypasses, the redirect DNS guard), and HTTP/2-fingerprint plumbing.
+Validated against the full offline suite (benchmark 100% state / 100% vendor /
+100% exposure / 0% FP). Bundled as one release.
 
-> **One item is staged but gated:** the carrier-confirmed PROTECTED fix below is
-> a detection-calibration change. It is designed, offline-tested and
-> benchmark-gated, but per AGENTS.md trap #10 it MUST pass a live diverse sweep
-> (the validation protocol: platform-on-carrier hosts flip EDGE_UNVERIFIED →
-> PROTECTED and ZERO hosts move DIRECT/ORIGIN_EXPOSED → PROTECTED) before this
-> release is tagged. It is a separable commit — defer or drop it to ship the rest.
+> **Two detection-calibration changes are gated on a live sweep before tagging.**
+> The carrier-confirmed PROTECTED fix AND the "unconfirmed edge is no longer
+> DIRECT" recalibration (DIRECT → EDGE_UNVERIFIED / ORIGIN_EXPOSED) are designed,
+> offline-tested and benchmark-gated, but per AGENTS.md trap #10 they MUST pass a
+> live diverse sweep first — the protocol: platform-on-carrier hosts flip
+> EDGE_UNVERIFIED → PROTECTED, and NO host moves to a *less*-exposed state than it
+> truly warrants. They are separable commits — defer or drop to ship the rest.
 
 ### Security
 - **ReDoS in seven delegation regexes.** CNAME/PTR rules (akamai, chinacache,
@@ -74,6 +77,24 @@ exposure / 0% FP). Bundled as one release.
   `_status` parse accepts a reason-phrase-less `403`; `--md` escapes markdown
   link/image injection; `_csv_safe` catches a whitespace-prefixed formula; a
   `:`-only header line and a hostile HTTPS-RR hint list are both bounded.
+- **The unverified-pin warning no longer trusts the issuer's name** *(follow-up to
+  the 0.36.0 bug batch)*. It passed any issuer containing a public CA's name, so a
+  "Cloudflare" inspection gateway was missed, and it warned about real public CAs
+  absent from the list. It now reads the certificate: public leaves embed CT
+  timestamps or a CA/Browser Forum policy. Names remain only as a fallback when
+  those marks are unreadable. A re-signed certificate also no longer counts as
+  evidence for an edge vendor. The caveat now reaches HTML and SARIF too.
+- **Unconfirmed edge evidence is no longer reported as `DIRECT`** *(follow-up;
+  live-sweep-gated — see note above)*. A CDN header the vendor's ranges contradict,
+  or a tie between weak candidates, said "no CDN/WAF edge recognised". It is now
+  `EDGE_UNVERIFIED`, or `ORIGIN_EXPOSED` when the address is a raw origin.
+- **Origin-cloud origins are detected as bypasses** *(follow-up)*. An origin
+  provider's published ranges were counted as *edge* ranges, which hid an
+  origin left in DNS next to the CDN.
+- **Redirect guard closed against DNS tricks** *(follow-up)*. The address is now
+  checked as it is dialled (rebinding), the target can no longer disarm the guard
+  with an extra internal A record, and shared address space (`100.64.0.0/10`)
+  counts as internal.
 
 ### Added
 - **HTTP/2 SETTINGS fingerprint as a signal kind (plumbing only).** w4f already
@@ -90,24 +111,16 @@ exposure / 0% FP). Bundled as one release.
 
 ### Internal
 - `AGENTS.md` trap #14 documents the delegation-regex ReDoS pattern and the rule
-  against reintroducing it.
-
-### Fixed (follow-up to the 0.36.0 bug batch)
-- **The unverified-pin warning no longer trusts the issuer's name.** It passed any
-  issuer containing a public CA's name, so a "Cloudflare" inspection gateway was
-  missed, and it warned about real public CAs absent from the list. It now reads the
-  certificate: public leaves embed CT timestamps or a CA/Browser Forum policy. Names
-  remain only as a fallback for older results. A re-signed certificate also no longer
-  counts as evidence for an edge vendor. The caveat now reaches HTML and SARIF too.
-- **Unconfirmed edge evidence is no longer reported as `DIRECT`.** A CDN header the
-  vendor's ranges contradict, or a tie between weak candidates, said "no CDN/WAF edge
-  recognised". It is now `EDGE_UNVERIFIED`, or `ORIGIN_EXPOSED` when the address is a
-  raw origin.
-- **Oracle Cloud origins are detected as bypasses.** Their published ranges were
-  counted as *edge* ranges, which hid them.
-- **Redirect guard closed against DNS tricks.** The address is now checked as it is
-  dialled (rebinding), the target can no longer disarm the guard with an extra
-  internal A record, and shared address space (`100.64.0.0/10`) counts as internal.
+  against reintroducing it; trap #15 documents the `http2` signal kind's
+  inert-until-live-calibrated contract.
+- **Systematic fuzz guards** for the "never raise on a probe" contract: seeded
+  mutation fuzzers over the wire parsers, the attribution engine, and the output
+  formatters (crash- and CSV/JSON/SARIF-injection-safe), run in CI.
+- **Signature-table integrity guards:** `runs_on` referential integrity,
+  `requires`-gate well-formedness, and carrier/origin range separation (so a
+  future origin-range signature can't silently downgrade a carrier-fronted host).
+- PyPI keywords broadened (waf-detection, cdn-detection, reconnaissance,
+  pentesting, bug-bounty, osint) for discoverability.
 
 ## [0.36.0] — 2026-12-31
 
