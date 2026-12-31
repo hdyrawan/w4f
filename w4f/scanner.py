@@ -876,6 +876,23 @@ def _host_resolves_internal(h: str) -> bool:
     return any(_is_internal_literal(info[4][0]) for info in infos)
 
 
+def _should_retry_unverified(status: str) -> bool:
+    """Whether a failed GET warrants one unverified retry.
+
+    The first GET validates the chain; a bank's self-signed / untrusted-root
+    cert fails it, but the headers are still fingerprint evidence, so we retry
+    once WITHOUT validation. The one certificate error we must NOT retry is
+    ``certificate required``: that is the SERVER demanding a CLIENT cert (mTLS,
+    trap #3), and an unverified retry hits the identical post-handshake alert
+    and collects nothing — so skip it, leaving exactly one GET to the mTLS
+    endpoint (the status still carries the alert, so mTLS is still detected).
+    """
+    if not status.startswith("ERROR"):
+        return False
+    s = status.lower().replace("_", " ")
+    return "certificate" in s and "certificate required" not in s
+
+
 def http_get(host: str, port: int, path: str, timeout: float,
              max_redirects: int = 5) -> dict:
     """One HTTP/1.1 GET, following redirects (apex -> www -> ...).
@@ -954,9 +971,10 @@ def http_get(host: str, port: int, path: str, timeout: float,
 
     def _probe(verify: bool, h: str, p: int, pth: str) -> dict:
         result = _once(verify, h, p, pth)
-        if result["status"].startswith("ERROR") and "certificate" in result["status"].lower():
+        if _should_retry_unverified(result["status"]):
             # Chain not trusted from this client — headers are still
-            # fingerprint evidence, so retry without validation.
+            # fingerprint evidence, so retry without validation (but not for a
+            # client-cert-required alert, which the retry cannot satisfy).
             result = _once(False, h, p, pth)
         return result
 

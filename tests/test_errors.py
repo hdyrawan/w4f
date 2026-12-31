@@ -131,3 +131,20 @@ class TestHttpErrorPromotion:
         out = probe_one(f"127.0.0.1:{srv.port}", "/", 5.0, do_http=True)
         assert out.get("error") is None
         assert out["mtls"] is True
+
+    def test_retry_unverified_policy(self):
+        # An untrusted server cert warrants one unverified retry (headers are
+        # still evidence); a client-cert-required alert (mTLS) does NOT — the
+        # retry hits the identical post-handshake alert and collects nothing,
+        # so we skip it and leave exactly one GET to the mTLS endpoint.
+        from w4f.scanner import _should_retry_unverified as r
+        assert r("ERROR: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed") is True
+        assert r("ERROR: [SSL] self signed certificate in certificate chain") is True
+        # mTLS, both spellings the alert can carry:
+        assert r("ERROR: SSL: CERTIFICATE_REQUIRED certificate required") is False
+        assert r("ERROR: [SSL: TLSV13_ALERT_CERTIFICATE_REQUIRED] certificate required") is False
+        # non-cert failures and successes never retry:
+        assert r("ERROR: timed out") is False
+        assert r("ERROR: [Errno 111] Connection refused") is False
+        assert r("HTTP/1.1 200 OK") is False
+        assert r("HTTP/1.1 403 Forbidden") is False

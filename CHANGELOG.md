@@ -213,6 +213,15 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
   both optional deps importable, non-root).
 
 ### Internal
+- **No redundant second GET to an mTLS endpoint.** The GET validates the chain
+  first and retries once unverified on a certificate error (a bank's untrusted root
+  is still worth its headers). But `certificate required` is the server demanding a
+  *client* cert (mTLS, trap #3); the unverified retry hits the identical
+  post-handshake alert and collects nothing, so it was a wasted second connection to
+  a sensitive endpoint. The retry policy is now an explicit, unit-tested helper
+  (`_should_retry_unverified`) that skips the client-cert-required case — exactly one
+  GET to an mTLS host, and mTLS is still detected from that one status. Found by a
+  TLS-handshake hunt (traps #2/#3 otherwise verified sound).
 - **The signature loader now rejects an uppercase header key.** A rule keyed on
   `X-Cache` (or a `requires` header name) would load cleanly and then match nothing,
   because the parser lowercases every header name — the trap-#13 "ships but never
