@@ -258,7 +258,10 @@ JSON. Each condition reads a field the scan already collected — no new probe:
 `error` is not a condition — an errored host already forces exit 1. When
 `--fail-on` is set and matches, exit 4 takes precedence over 1 and 3 (it is the
 gate you asked for); on no match the usual 0/1/3 applies. w4f prints a one-line
-`fail-on: <n> <condition>, …` summary to stderr.
+`fail-on: <n> <condition>, …` summary to stderr. An unknown condition or a spec
+that names none (`--fail-on ""`, `--fail-on ,`) is a usage error (exit 2), never
+a silently disabled gate — a safety check that quietly does nothing is worse
+than none.
 
 ```bash
 # break the build if any monitored host exposes its origin or ships a bad cert

@@ -312,19 +312,29 @@ _FAIL_ON_CHECKS = {
 
 def parse_fail_on(spec: str) -> list[str]:
     """Validate a comma-separated --fail-on spec. ``any`` expands to every
-    check. Raises ValueError(token) on an unknown condition."""
+    check. Every token is validated (``any`` does not short-circuit), so an
+    unknown token always raises regardless of position. Raises
+    ``ValueError(token)`` on an unknown condition, and ``ValueError("")`` when
+    the spec names no condition at all (e.g. ``""`` or ``","``) — a silent
+    no-op gate is unsafe for a CI check, so the caller turns it into an error."""
     want: list[str] = []
+    saw_any = False
+    saw_token = False
     for tok in spec.split(","):
         tok = tok.strip().lower()
         if not tok:
             continue
+        saw_token = True
         if tok == "any":
-            return list(_FAIL_ON_CHECKS)
+            saw_any = True
+            continue
         if tok not in _FAIL_ON_CHECKS:
             raise ValueError(tok)
         if tok not in want:
             want.append(tok)
-    return want
+    if not saw_token:
+        raise ValueError("")
+    return list(_FAIL_ON_CHECKS) if saw_any else want
 
 
 def fail_on_hits(results: list[dict], checks: list[str]) -> dict[str, int]:
@@ -471,11 +481,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.delay < 0:
         ap.error("--delay must be >= 0")
     fail_on_checks: list[str] = []
-    if args.fail_on:
+    if args.fail_on is not None:
         try:
             fail_on_checks = parse_fail_on(args.fail_on)
         except ValueError as e:
-            ap.error(f"--fail-on: unknown condition {str(e)!r}; choose from "
+            bad = str(e)
+            if bad == "":
+                ap.error("--fail-on needs at least one condition; choose from "
+                         + ", ".join(_FAIL_ON_CHECKS) + ", any")
+            ap.error(f"--fail-on: unknown condition {bad!r}; choose from "
                      + ", ".join(_FAIL_ON_CHECKS) + ", any")
     for flag, val in (("--path", args.path), ("--ws", args.ws)):
         if val and (not val.startswith("/") or any(

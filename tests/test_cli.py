@@ -368,6 +368,61 @@ class TestFailOn:
             main(["--target", "example.com", "--fail-on", "nope"])
         assert ei.value.code == 2
 
+    def _stub(self, monkeypatch, **fields):
+        """Monkeypatch probe_one to return one offline result with `fields`
+        merged over a clean baseline (ATTRIBUTED, PROTECTED, no error)."""
+        def stub(hostport, *a, **k):
+            r = {"host": hostport, "hostport": hostport, "port": 443,
+                 "resolved": {"ips": ["192.0.2.1"], "cname": [], "ptr": []},
+                 "ips": ["192.0.2.1"], "cname": [], "ptr": [], "tls": {},
+                 "verdict": [], "error": None,
+                 "attribution": {"state": "ATTRIBUTED", "vendor": "x"},
+                 "exposure": {"exposure": "PROTECTED"}}
+            r.update(fields)
+            return r
+        monkeypatch.setattr("w4f.cli.probe_one", stub)
+
+    def test_main_exits_4_on_match(self, monkeypatch, capsys):
+        from w4f.cli import main
+        self._stub(monkeypatch, cert_health="expired")
+        rc = main(["--target", "h.example.com", "--no-http", "--quiet",
+                   "--fail-on", "cert-expired"])
+        assert rc == 4
+        assert "fail-on: 1 cert-expired" in capsys.readouterr().err
+
+    def test_main_exits_0_when_no_match(self, monkeypatch):
+        from w4f.cli import main
+        self._stub(monkeypatch, cert_health="ok")
+        rc = main(["--target", "h.example.com", "--no-http", "--quiet",
+                   "--fail-on", "cert-expired"])
+        assert rc == 0
+
+    def test_fail_on_takes_precedence_over_error_exit(self, monkeypatch):
+        # a host that BOTH errored AND matches the gate -> exit 4 (the gate the
+        # user asked for), not the generic errored-host exit 1
+        from w4f.cli import main
+        self._stub(monkeypatch, cert_health="expired", error="boom")
+        rc = main(["--target", "h.example.com", "--no-http", "--quiet",
+                   "--fail-on", "cert-expired"])
+        assert rc == 4
+
+    def test_empty_spec_errors_not_silent(self):
+        # a spec that names no condition must error (exit 2), never silently
+        # disable the gate and exit 0 — unsafe for a CI check
+        from w4f.cli import main
+        for spec in ("", " , ", ","):
+            with pytest.raises(SystemExit) as ei:
+                main(["--target", "h.example.com", "--fail-on", spec])
+            assert ei.value.code == 2
+
+    def test_unknown_token_errors_regardless_of_order(self):
+        # `any` must not short-circuit validation of a later bad token
+        from w4f.cli import main
+        for spec in ("any,bogus", "bogus,any", "cert-weak,bogus"):
+            with pytest.raises(SystemExit) as ei:
+                main(["--target", "h.example.com", "--fail-on", spec])
+            assert ei.value.code == 2
+
 
 class TestThrottle:
     def test_base_delay_unchanged(self):
