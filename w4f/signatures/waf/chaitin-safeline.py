@@ -5,7 +5,10 @@ block page says "blocked by Chaitin SafeLine Web Application Firewall" with
 `slg-*` CSS classes and an `event id:` comment. The cookie alone is weak (it is
 short); the block-page body is the strong signal. When a gateway such as APISIX
 fronts SafeLine the Server token is the gateway's, so Server is not used.
-Verified from Chaitin's APISIX integration docs (2026-12-30).
+Verified from Chaitin's APISIX integration docs (2026-12-30); the `sl-session`
+cookie is corroborated as a recognised SafeLine marker by independent WAF-
+detection tooling (whatwaf fingerprints SafeLine on the same cookie), so the
+weak-but-standard signal is kept rather than dropped.
 """
 
 VENDOR = {'name': 'chaitin-safeline', 'deployment': 'on-prem',
