@@ -41,6 +41,10 @@ def _block(body, status="HTTP/1.1 403 Forbidden"):
     # begin with the vendor's own domain in the name (near-zero collision).
     ("anubis", {"cookies": ["techaro.lol-anubis=eyJhbGciOi; Path=/"]}),
     ("anubis", {"cookies": ["techaro.lol-anubis-cookie-verification=1; Path=/"]}),
+    # janusec: the proxy rewrites X-Powered-By to the literal brand, and sets a
+    # brand-named session cookie on shield/OAuth responses (both root-GET visible).
+    ("janusec", {"headers": {"x-powered-by": "Janusec"}}),
+    ("janusec", {"cookies": ["janusec-token=MTcwYWJj; Path=/; HttpOnly"]}),
 ])
 def test_passive_positive(vendor, kw):
     assert vendor in _names(**kw)
@@ -57,6 +61,8 @@ def test_passive_positive(vendor, kw):
     ("airlock", {"cookies": ["album=x"]}),                          # not ^al_sess=
     ("anubis", {"cookies": ["techaro_session=x"]}),                 # not ^techaro\.lol-anubis
     ("anubis", {"cookies": ["my-techaro.lol-anubis=x"]}),           # anchored ^, no mid-string match
+    ("janusec", {"headers": {"x-powered-by": "PHP/8.1.2"}}),        # ^janusec$ exact, not any X-Powered-By
+    ("janusec", {"cookies": ["sessionid=abc; path=/"]}),           # generic admin cookie must NOT fire janusec
     ("dotdefender", {"headers": {"x-request-id": "abc"}}),
     # third-round audit: 'ns_[a-z]' matched dns_/mod_dns substrings in any Server
     ("netscaler", {"headers": {"server": "Apache/2.4.52 (Ubuntu) mod_dns_prefetch"}}),
@@ -85,6 +91,8 @@ def test_netscaler_real_server_still_matches():
     # anubis deny page: the vendor-unique asset path, or the version line
     ("anubis", "<html><img src='/.within.website/x/cmd/anubis/static/img/reject.webp'></html>"),
     ("anubis", "<html><p>This website is running Anubis version v1.29.1.</p></html>"),
+    # janusec default 403 block page carries the brand gateway string
+    ("janusec", "<html><h1>JANUSEC</h1>Reason: XSS Attack, Policy ID: 3, by Janusec Application Gateway</html>"),
 ])
 def test_block_positive(vendor, body):
     got = _block(body)

@@ -24,6 +24,17 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
 > truly warrants. They are separable commits — defer or drop to ship the rest.
 
 ### Added
+- **Janusec Application Gateway (`janusec`).** The self-hosted Go reverse-proxy
+  WAF / 5-Second-Shield / OAuth gateway (same on-prem class as `anubis`), added
+  from scratch from the vendor's own v1.6.1 source — three brand-distinctive,
+  collision-free markers: a passive header (`X-Powered-By` rewritten to the
+  literal `Janusec`), a passive cookie (`janusec-token`, the shield/OAuth
+  session — not the generic admin `sessionid`), and a `--verify` block-page
+  string ("by Janusec Application Gateway"). Positive/negative/collision tests
+  for all three. Evaluated NexusGuard and Grey Wizard alongside — both REJECTED
+  (NexusGuard's only markers are tool-sourced/unverified and its netblock isn't
+  a stable vendor-published list; Grey Wizard's vendor site is gone and the
+  product appears defunct, so no primary source and nothing live to validate).
 - **SonicWall remote-access edge (`sonicwall`).** SMA/SRA appliances and the
   SonicOS firewall SSL-VPN "Virtual Office" portal are the target's own on-prem
   gateway (same class as `netscaler`) and advertise the brand in their HTTP
