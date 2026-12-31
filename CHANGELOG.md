@@ -5,6 +5,16 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.33.2] — 2026-12-31
+
+### Fixed
+- **`--csv` no longer aborts on a NUL byte.** A NUL (`\x00`) in any cell — a
+  user-supplied target, or a server field that slipped past parse-time sanitising —
+  is unescapable by the stdlib csv writer in every quoting mode (`need to escape,
+  but no escapechar set`) and used to abort the ENTIRE CSV document for the sweep.
+  `_csv_safe` now strips control characters (via `sanitize_text`) before writing.
+  Found by a hostile-input stress battery through the real scan→report pipeline.
+
 ## [0.33.1] — 2026-12-31
 
 ### Fixed
