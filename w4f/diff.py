@@ -111,17 +111,22 @@ def diff_results(old: list[dict], new: list[dict]) -> dict:
     """
     # Tolerate a malformed baseline (a list of non-dicts, e.g. a target-json
     # file picked by mistake) — never raise on bad input. Duplicate hostports
-    # keep the last occurrence (normal w4f output has unique hostports).
-    o_by = {r["hostport"]: r for r in old if isinstance(r, dict) and r.get("hostport")}
-    n_by = {r["hostport"]: r for r in new if isinstance(r, dict) and r.get("hostport")}
-    added = sorted(set(n_by) - set(o_by))
-    removed = sorted(set(o_by) - set(n_by))
+    # keep the last occurrence (normal w4f output has unique hostports). Key
+    # case-INSENSITIVELY: a hostname is case-insensitive in DNS, and w4f does not
+    # lowercase a bare `--target` host, so `D.Example:443` vs `d.example:443`
+    # across runs is the SAME host — keying it exactly would show removed+added
+    # and MISS the regression (the dangerous direction for a monitoring gate).
+    o_by = {r["hostport"].lower(): r for r in old if isinstance(r, dict) and r.get("hostport")}
+    n_by = {r["hostport"].lower(): r for r in new if isinstance(r, dict) and r.get("hostport")}
+    # display the real (current, else baseline) hostport, not the lowercased key
+    added = sorted(n_by[k]["hostport"] for k in set(n_by) - set(o_by))
+    removed = sorted(o_by[k]["hostport"] for k in set(o_by) - set(n_by))
     changed = []
     regressions = 0
-    for hp in sorted(set(o_by) & set(n_by)):
-        ch = _host_changes(o_by[hp], n_by[hp])
+    for k in sorted(set(o_by) & set(n_by)):
+        ch = _host_changes(o_by[k], n_by[k])
         if ch:
-            changed.append({"hostport": hp, "changes": ch})
+            changed.append({"hostport": n_by[k]["hostport"], "changes": ch})
             if any(c["severity"] == REGRESSION for c in ch):
                 regressions += 1
     return {"added": added, "removed": removed, "changed": changed,

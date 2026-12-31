@@ -135,3 +135,15 @@ def test_none_named_origin_candidate_does_not_crash_diff():
     assert any(c["field"] == "origin_candidate" and c["new"] == "leak.example.com"
                for c in ch)
     assert all(c["new"] is not None for c in ch if c["field"] == "origin_candidate")
+
+
+def test_hostname_case_difference_is_the_same_host():
+    # a hostname is case-insensitive; a re-cased target list between runs must
+    # not hide a regression as removed+added (a missed regression is the
+    # dangerous direction for a monitoring gate)
+    old = [_r("D.Example.com:443", exposure="PROTECTED")]
+    new = [_r("d.example.com:443", exposure="ORIGIN_EXPOSED")]
+    d = diff.diff_results(old, new)
+    assert d["added"] == [] and d["removed"] == []
+    assert d["regressions"] == 1
+    assert d["changed"][0]["hostport"] == "d.example.com:443"   # real, not lowered key
