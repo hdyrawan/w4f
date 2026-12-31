@@ -363,11 +363,16 @@ new output paths going through these.
     such false-UNKNOWNs (plus 29 App Service hosts mislabelled `edge`). Fixed
     v0.18.0 by setting both to `deployment: origin`. Lesson: classify by what the
     product IS (origin/edge/add-on), and remember a mislabelled origin does not
-    just carry the wrong role — it actively suppresses the correct edge. NOTE a
-    residual gap left for a focused follow-up: a distinctive operational header
-    still scores a generic 7, so a genuine CDN-vs-CDN header tie (x-amz-cf-id vs
-    x-served-by) can still read AMBIGUOUS/UNKNOWN; weighting distinctive
-    operational headers above a settable `server:` string is the next step.
+    just carry the wrong role — it actively suppresses the correct edge. NOTE: do NOT
+    "fix" this by weighting distinctive operational headers above a settable
+    `server:` string. A follow-up sweep confirmed the origin reclassification
+    captured the ENTIRE real gap (0 single-distinctive-header false-UNKNOWNs
+    remain). The only UNKNOWN/AMBIGUOUS hosts still carrying a distinctive header
+    carry TWO OR MORE CDNs' distinctive headers at once (CloudFront+Fastly,
+    Akamai+Fastly, Cloudflare+CloudFront+Netlify, …) — genuine multi-CDN /
+    migration ambiguity where UNKNOWN/AMBIGUOUS is the HONEST verdict. Inflating
+    a header weight there would only force a confident wrong winner over real
+    ambiguity, the exact failure the weak-close-call rule prevents.
 
 ## Verification
 
