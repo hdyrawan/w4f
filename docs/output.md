@@ -103,6 +103,18 @@ one field above that can be absent (a host whose TLS never completed has no
 certificate to assess); every `--fail-on` cert check treats absent as "no
 finding".
 
+A machine-readable **JSON Schema** for this output ships at
+[`docs/w4f.schema.json`](w4f.schema.json) (draft 2020-12). It is deliberately
+permissive — it pins exactly the stable fields above (with the `attribution.state`,
+`exposure.exposure` and `cert_health` enums) and leaves everything else open — so
+a pipeline can validate w4f's output without breaking when a later version adds a
+field:
+
+```bash
+w4f --target-file hosts.txt --json out.json
+python -c "import json,jsonschema; jsonschema.validate(json.load(open('out.json')), json.load(open('w4f.schema.json')))"
+```
+
 ## Certificate coverage
 
 `cert_mismatch` is set when the presented TLS certificate does not vouch for the

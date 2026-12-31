@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/hdyrawan/w4f/blob/main/docs/w4f.schema.json",
+  "title": "w4f --json output",
+  "description": "The array written by `w4f --json FILE`: one record per scanned host. This schema is DELIBERATELY PERMISSIVE — it pins only the stable, consumer-facing contract (see docs/output.md 'Stable fields') and leaves `additionalProperties` open everywhere, because w4f adds fields in later versions. Validate against this to assert the fields your pipeline depends on exist and are in range; do not assume the set of keys is closed.",
+  "type": "array",
+  "items": { "$ref": "#/$defs/host" },
+  "$defs": {
+    "host": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["host", "hostport", "port", "error", "verdict", "attribution", "exposure"],
+      "properties": {
+        "host": { "type": "string" },
+        "hostport": { "type": "string" },
+        "port": { "type": "integer" },
+        "error": { "type": ["string", "null"] },
+        "error_class": {
+          "description": "Present only on an errored host. A stable machine-readable class (dns-nxdomain, conn-refused, tls-handshake, …). NOT enum-constrained here: the taxonomy has fallbacks and grows, and pinning an incomplete list would reject valid output.",
+          "type": "string"
+        },
+        "cert_health": {
+          "description": "Present only when a certificate was read; absent otherwise.",
+          "type": "string",
+          "enum": ["expired", "expiring", "ok"]
+        },
+        "mtls": { "type": "boolean" },
+        "verdict": { "type": "array", "items": { "type": "object" } },
+        "attribution": { "$ref": "#/$defs/attribution" },
+        "exposure": { "$ref": "#/$defs/exposure" }
+      }
+    },
+    "attribution": {
+      "description": "The interpretation of the match set. Most consumers read this.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["state", "vendor", "score", "role", "basis"],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": ["ATTRIBUTED", "AMBIGUOUS", "UNKNOWN", "INTERCEPTED", "ERROR"]
+        },
+        "vendor": { "type": ["string", "null"] },
+        "score": { "type": ["integer", "null"] },
+        "role": { "type": ["string", "null"] },
+        "basis": { "type": "array" },
+        "alternatives": { "type": "array" },
+        "layers": { "type": "array" },
+        "related": { "type": "array" }
+      }
+    },
+    "exposure": {
+      "description": "Whether the detected edge is actually in the path.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["exposure"],
+      "properties": {
+        "exposure": {
+          "type": "string",
+          "enum": ["PROTECTED", "ORIGIN_EXPOSED", "EDGE_UNVERIFIED", "DIRECT", "UNKNOWN"]
+        }
+      }
+    }
+  }
+}
