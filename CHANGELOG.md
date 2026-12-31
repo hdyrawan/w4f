@@ -5,6 +5,34 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.30.4] — 2026-12-31
+
+### Fixed
+- **Robustness hardening from a systematic adversarial review of the render,
+  loader, and baseline-diff surfaces — "malformed data must fail loudly or
+  degrade, never crash."** None of these is reachable from a normal live scan
+  (they guard public functions against hand-crafted / reloaded / cross-version /
+  extension-authored data), but they complete the "never raise at render time"
+  contract the v0.30.2 cert fix began:
+  - Renderers no longer crash on a malformed result: a non-string `http.status`
+    (a bare `200`) crashed the **default** summary table and the verbose block
+    via `str.startswith`; a non-numeric `days_remaining` still crashed `fmt_block`
+    and the markdown block (the v0.30.2 guard reached only SARIF); a non-string
+    `ips` element crashed `--csv`; a verdict entry missing `vendor`/`evidence`
+    crashed the markdown and verdict renderers. All coerce/guard now; a real
+    expiry still renders as a clean integer. Output-safety (CSV formula, markdown,
+    HTML, SARIF, control-char) guards were all verified intact.
+  - The signature loader now validates block `priority` (must be `int`) and the
+    element types of `body`/`body_any`/`head` (must be strings). A non-int
+    `priority` made the matcher's whole-table sort raise and disabled block-page
+    detection for **every** vendor (the entire `--verify` + passive-refusal path);
+    a non-string marker crashed the match. Latent today (no shipped signature
+    sets `priority`), but the documented `W4F_SIGNATURES` extension path made it
+    an author trap — now a clear load-time error, like every sibling field.
+  - `--baseline` no longer crashes on a `None`-named origin candidate in a
+    malformed/old baseline (mixed with a real name, `sorted()` raised and broke
+    the regression gate).
+
 ## [0.30.3] — 2026-12-31
 
 ### Fixed
