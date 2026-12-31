@@ -53,10 +53,12 @@ def test_addon_outranks_bare_origin():
 
 
 def test_two_bots_do_not_make_an_edge_ambiguous():
-    # two add-ons, no edge: still ATTRIBUTED (strongest add-on), never AMBIGUOUS
-    a = _att({"x-datadome": "p"}, cname=["x.perimeterx.net"])
+    # two add-ons both matched via headers, no edge: still ATTRIBUTED (strongest
+    # add-on), never AMBIGUOUS, and the other add-on is in related.
+    a = _att({"x-datadome": "p", "x-kpsdk-ct": "y"})
     assert a["state"] == "ATTRIBUTED"
-    assert a["vendor"] in ("datadome", "perimeterx")
+    assert a["vendor"] in ("datadome", "kasada")
+    assert {"datadome", "kasada"} == {a["vendor"], *_vendors(a.get("related") or [])}
 
 
 def test_addon_schema_flag_present():
