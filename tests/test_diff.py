@@ -117,3 +117,21 @@ def test_malformed_baseline_does_not_raise():
     # a non-dict origin_candidate element must not crash either
     bad = [{"hostport": "a:443", "exposure": {"origin_candidates": ["oops", {"name": "x"}]}}]
     diff.diff_results([_r("a:443")], bad)  # no raise
+
+
+def test_none_named_origin_candidate_does_not_crash_diff():
+    # a malformed/old baseline can carry an origin candidate with name=None;
+    # mixed with a real name it must not crash sorted() in the regression gate
+    old = [{"host": "h.example.com", "hostport": "h.example.com:443",
+            "exposure": {"exposure": "PROTECTED", "origin_candidates": []}}]
+    new = [{"host": "h.example.com", "hostport": "h.example.com:443",
+            "exposure": {"exposure": "PROTECTED",
+                         "origin_candidates": [{"name": "leak.example.com"},
+                                               {"name": None}]}}]
+    d = diff.diff_results(old, new)     # must not raise
+    # the real named leak is still reported as a regression; the None is dropped
+    assert d["regressions"] == 1
+    ch = d["changed"][0]["changes"]
+    assert any(c["field"] == "origin_candidate" and c["new"] == "leak.example.com"
+               for c in ch)
+    assert all(c["new"] is not None for c in ch if c["field"] == "origin_candidate")

@@ -76,7 +76,9 @@ def _host_changes(old: dict, new: dict) -> list[dict]:
             if isinstance(c, dict)}
     n_oc = {c.get("name") for c in (new.get("exposure") or {}).get("origin_candidates") or []
             if isinstance(c, dict)}
-    for name in sorted(n_oc - o_oc):
+    # drop a None name (a nameless candidate carries nothing actionable, and a
+    # malformed/old baseline mixing None with a real name would crash sorted())
+    for name in sorted(n for n in (n_oc - o_oc) if n is not None):
         out.append({"field": "origin_candidate", "severity": REGRESSION,
                     "old": None, "new": name})
 

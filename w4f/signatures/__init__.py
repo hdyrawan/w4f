@@ -177,8 +177,22 @@ def _validate_block(name: str, block) -> None:
         if "title" in rule:
             _validate_regex(f"{name}.block.title", rule["title"])
         for key in ("body", "body_any", "head"):
-            if key in rule and not isinstance(rule[key], list):
-                raise SignatureError(f"{name}: block.{key} must be a list of markers")
+            if key in rule:
+                if not isinstance(rule[key], list):
+                    raise SignatureError(f"{name}: block.{key} must be a list of markers")
+                # the matcher does `marker in body_text` (scanner.match_block_page);
+                # a non-string marker raises there at match time, so reject it at
+                # load time like every sibling field
+                if not all(isinstance(m, str) for m in rule[key]):
+                    raise SignatureError(f"{name}: block.{key} markers must all be strings")
+        # the matcher SORTS the whole table on priority against the default int 100
+        # (scanner._block_rules); a non-int priority anywhere makes that sort raise
+        # TypeError and disables block matching for EVERY vendor, so validate it
+        # here. bool is an int subclass but a mistake; a float is a typo for an int.
+        if "priority" in rule and (not isinstance(rule["priority"], int)
+                                   or isinstance(rule["priority"], bool)):
+            raise SignatureError(f"{name}: block priority must be an int, "
+                                 f"got {type(rule['priority']).__name__}")
         if not any(k in rule for k in ("title", "body", "body_any", "head")):
             raise SignatureError(f"{name}: block rule matches nothing "
                                  f"(needs title/body/body_any/head)")

@@ -142,6 +142,28 @@ class TestSignatureValidation:
         with pytest.raises(SignatureError, match="bad netblock"):
             load_signatures(pkg.name)
 
+    def test_bad_block_priority_rejected(self):
+        # the matcher sorts the WHOLE block table on priority against int 100;
+        # a non-int priority would make that sort raise and disable block
+        # matching for every vendor. Reject it at load time, like every sibling.
+        from w4f.signatures import SignatureError, _validate_block
+        import pytest
+        for bad in ("10", 1.0, True):
+            with pytest.raises(SignatureError, match="priority must be an int"):
+                _validate_block("acme", {"title": "x", "priority": bad})
+        # a valid int priority still passes
+        _validate_block("acme", {"title": "x", "priority": 41})
+
+    def test_bad_block_marker_element_rejected(self):
+        # body/body_any/head markers are matched with `marker in body_text`;
+        # a non-string element raises there, so reject it at load time
+        from w4f.signatures import SignatureError, _validate_block
+        import pytest
+        for key in ("body", "body_any", "head"):
+            with pytest.raises(SignatureError, match="markers must all be strings"):
+                _validate_block("acme", {key: ["ok", 123]})
+        _validate_block("acme", {"body": ["akamai", "cloudflare"]})
+
 
 class TestExtraFile:
     def test_load_extra_adds_and_overrides(self, tmp_path):
