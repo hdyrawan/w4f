@@ -212,7 +212,7 @@ focus is the question they leave out: *"is that edge actually in the path?"*
 | Wappalyzer / wappalyzergo | passive | which technologies | no |
 | CloudFlair, CloudFail | active + third-party scan APIs | find the hidden origin IP | by a different method |
 
-Two honest distinctions:
+Three honest distinctions:
 
 - The WAF fingerprinters probe with attack-shaped requests. w4f is passive, so it
   is appropriate against production and other systems you are authorised to look
@@ -223,6 +223,12 @@ Two honest distinctions:
   actively — querying Censys/Shodan-style internet-scan data and brute-forcing
   DNS. w4f does not *find* a concealed origin; it flags *exposure* from what the
   passive scan already sees, with no third-party data.
+- It is built to live in a pipeline, not just a terminal. The same pass emits
+  SARIF for a code-scanning dashboard, compares against a `--baseline` to catch
+  regressions, and gates with `--fail-on` (a distinct exit code when any host is
+  origin-exposed, carries an expiring or weak certificate, and so on) — so a
+  fleet can be watched by CI rather than re-read by a person. The interactive
+  fingerprinters are built for a person at a prompt.
 
 What w4f is **not**: it does not carry the largest WAF table (wafw00f and
 identYwaf cover more), it does not suggest bypass tampers (whatwaf does), and it
