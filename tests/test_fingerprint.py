@@ -277,6 +277,23 @@ class TestNegatives:
         r = _result(headers={"server": "Squarespace"})
         assert "squarespace" in [m["vendor"] for m in fingerprint(r)]
 
+    def test_zenedge_oci_waf_x_cdn_value(self):
+        # OCI WAF (Zenedge engine) injects `X-Cdn: Served-By-Zenedge`. X-Cdn is
+        # a generic header name, so the match is gated on the distinctive VALUE.
+        r = _result(headers={"x-cdn": "Served-By-Zenedge"})
+        assert "zenedge" in [m["vendor"] for m in fingerprint(r)]
+
+    def test_zenedge_oci_waf_zen_host(self):
+        # `Zen-Host` is a distinctive header name only OCI WAF sets (presence).
+        r = _result(headers={"zen-host": "edgenode-7"})
+        assert "zenedge" in [m["vendor"] for m in fingerprint(r)]
+
+    def test_generic_x_cdn_is_not_zenedge(self):
+        # collision test: a non-Zenedge CDN setting a generic X-Cdn value must
+        # NOT be mislabelled zenedge — only the Served-By-Zenedge value fires.
+        r = _result(headers={"x-cdn": "cache-lax-edge-1"})
+        assert "zenedge" not in [m["vendor"] for m in fingerprint(r)]
+
     def test_datadome(self):
         r = _result(headers={"x-datadome": "blocked"},
                     cookies=["datadome=abcd1234; Path=/"])

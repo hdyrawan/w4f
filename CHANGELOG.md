@@ -7,6 +7,15 @@ publish — see AGENTS.md).
 
 ## [Unreleased]
 
+### Added
+- **OCI WAF detection hardened.** The `zenedge` signature (the engine behind
+  Oracle Cloud Infrastructure WAF) now also matches the documented
+  `X-Cdn: Served-By-Zenedge` value and the distinctive `Zen-Host` header, not
+  only `X-Zen-Fury`. Oracle ships a support note on stripping these headers, so
+  matching more than one gives defense in depth when an operator removes a
+  subset. `X-Cdn` is a generic header name, so it is gated on its value (a
+  collision test guards against mislabelling other CDNs' `X-Cdn`).
+
 ### Changed
 - **`--workers` default raised from 8 to 20** for faster fleet sweeps. Thread
   creation is lazy, so a higher cap costs nothing on a small scan (a 3-host run
