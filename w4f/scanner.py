@@ -305,20 +305,41 @@ def resolve(host: str) -> dict:
     out: dict = {"cname": [], "ips": [], "ptr": [], "ptr_by_ip": {}}
     dns_fail: Exception | None = None
     try:
-        ip = ipaddress.ip_address(host)
-        out["ips"] = [str(ip)]
+        ip_obj = ipaddress.ip_address(host)
+    except ValueError:
+        ip_obj = None            # not an IP literal — fall through to name resolution
+    if ip_obj is not None:
+        ips = str(ip_obj)
+        out["ips"] = [ips]
+        ptrs: list[str] = []
         if HAVE_DNS:
             try:
-                rev = _DNS.reversename.from_address(str(ip))
+                rev = _DNS.reversename.from_address(ips)
                 ptrs = [str(r.target).rstrip(".") for r in _DNS.resolver.resolve(rev, "PTR")]
-                out["ptr"].extend(ptrs)
-                if ptrs:
-                    out["ptr_by_ip"][str(ip)] = ptrs
             except Exception as e:
-                log.debug("PTR lookup failed for %s: %s", ip, e)
+                log.debug("PTR lookup failed for %s: %s", ips, e)
+        else:
+            # Degraded mode must reverse-resolve an IP-literal target too, or every
+            # PTR origin signature (aws-ec2/ovh/hetzner/…) is silently off for
+            # `--target <IP>` — a HOSTNAME that resolves to the same IP already gets
+            # a PTR via gethostbyaddr below, so without this the two input forms
+            # diverge. A reverse zone that echoes the IP is not a PTR.
+            try:
+                name = socket.gethostbyaddr(ips)[0].rstrip(".")
+                if name and name.lower() != ips.lower():
+                    ptrs = [name]
+            except Exception as e:
+                log.debug("gethostbyaddr failed for %s: %s", ips, e)
+        if ptrs:
+            out["ptr"].extend(ptrs)
+            out["ptr_by_ip"][ips] = ptrs
+        # The IP-literal branch returns before the shared sanitize tail, so sanitize
+        # here too — a PTR is remote-controlled DNS text and the stdlib fallback
+        # hands back the C string verbatim (same reason as the tail at the end).
+        out["ptr"] = [sanitize_text(p) for p in out["ptr"]]
+        out["ptr_by_ip"] = {k: [sanitize_text(p) for p in v]
+                            for k, v in out["ptr_by_ip"].items()}
         return out
-    except ValueError:
-        pass
     if HAVE_DNS:
         try:
             for r in _DNS.resolver.resolve(host, "CNAME"):

@@ -18,14 +18,50 @@ from w4f.scanner import fingerprint, http_get, match_block_page, parse_http_resp
 
 
 def test_resolve_ipv6_literal(monkeypatch):
-    # IPv6 literal: resolve() treats it as an IP, PTR may fail quietly.
-    # Offline: with dnspython disabled no PTR query leaves the machine.
+    # IPv6 literal: resolve() treats it as an IP. In degraded (no-dnspython) mode it
+    # reverse-resolves via gethostbyaddr just like a hostname that resolves to the
+    # same IP would — the two input forms must NOT diverge. Monkeypatched to stay
+    # offline (no reverse query leaves the machine in the test).
+    import socket
     import w4f.scanner as sc
     monkeypatch.setattr(sc, "HAVE_DNS", False)
+    monkeypatch.setattr(socket, "gethostbyaddr",
+                        lambda ip: ("host.example.net", [], [ip]))
     out = resolve("2606:4700:4700::1111")
     assert "2606:4700:4700::1111" in out["ips"]
     assert isinstance(out["cname"], list)
-    assert isinstance(out["ptr"], list)
+    assert out["ptr"] == ["host.example.net"]
+    assert out["ptr_by_ip"] == {"2606:4700:4700::1111": ["host.example.net"]}
+
+
+def test_degraded_ip_literal_collects_origin_ptr(monkeypatch):
+    # BUG (fixed): `--target <IP>` without dnspython returned NO PTR, silently
+    # disabling every PTR origin signature (aws-ec2/ovh/…) for an IP-literal target
+    # even though a hostname resolving to the same IP got one. Now consistent.
+    import socket
+    import w4f.scanner as sc
+    monkeypatch.setattr(sc, "HAVE_DNS", False)
+    monkeypatch.setattr(socket, "gethostbyaddr",
+                        lambda ip: ("ec2-203-0-113-5.compute-1.amazonaws.com", [], [ip]))
+    out = resolve("203.0.113.5")
+    assert out["ptr"] == ["ec2-203-0-113-5.compute-1.amazonaws.com"]
+    assert out["ptr_by_ip"]["203.0.113.5"] == ["ec2-203-0-113-5.compute-1.amazonaws.com"]
+    # a reverse zone that merely echoes the IP is not a PTR
+    monkeypatch.setattr(socket, "gethostbyaddr", lambda ip: (ip, [], [ip]))
+    assert resolve("203.0.113.5")["ptr"] == []
+
+
+def test_ip_literal_ptr_is_sanitized(monkeypatch):
+    # BUG (fixed): the IP-literal branch returned before the shared sanitize tail,
+    # so a hostile reverse zone's control/ANSI bytes reached the terminal unescaped.
+    import socket
+    import w4f.scanner as sc
+    monkeypatch.setattr(sc, "HAVE_DNS", False)
+    monkeypatch.setattr(socket, "gethostbyaddr",
+                        lambda ip: ("\x1b[31mROOT\x1b[0m.ec2.amazonaws.com", [], [ip]))
+    out = resolve("203.0.113.5")
+    assert all("\x1b" not in p and "\x00" not in p for p in out["ptr"])
+    assert all("\x1b" not in p for ps in out["ptr_by_ip"].values() for p in ps)
 
 
 def test_resolve_dns_failure_returns_empty_lists():

@@ -48,6 +48,21 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
   cert reorder how its name renders (CVE-2021-42574 class). They are now dropped.
 
 ### Fixed
+- **Degraded-mode (no-dnspython) IP-literal target collected no reverse DNS.** For
+  `--target <IP>` without dnspython, the IP-literal branch returned before the
+  `gethostbyaddr` fallback, so every PTR origin signature (`aws-ec2`, `ovh`, `hetzner`,
+  `linode`, `vultr`, …) was silently off — even though a *hostname* resolving to the
+  same IP did get a PTR, so the two input forms diverged. The branch now reverse-
+  resolves in both modes (echo-the-IP reverse zones still rejected), and — closing a
+  second gap from the same early return — routes its PTR through the shared
+  `sanitize_text` pass, so a hostile reverse zone's control/ANSI bytes can no longer
+  reach the terminal via an IP-literal target. The `ValueError` catch is now scoped to
+  the IP-literal parse alone. Found by a DNS-resolver hunt; regression-tested in both
+  modes. (A separate, narrower observation — the default dnspython path collects only
+  the first CNAME hop, so a vendor suffix appearing only at a *later* hop of a
+  multi-hop vanity chain is a safe-direction miss — is recorded for a future
+  live-validated change; netblock still attributes such hosts except for
+  unpublished-range CDNs.)
 - **Three target-input file-parser defects (untrusted recon-export handling).** The
   `--target-json` / `--target-file` / `--target-csv` loaders take files from other
   tools (subfinder, amass, httpx), so a malformed or hostile file must fail cleanly,
