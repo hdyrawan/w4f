@@ -466,6 +466,12 @@ def build_parser() -> argparse.ArgumentParser:
                          "identity (best-effort; real gRPC is HTTP/2)")
     ap.add_argument("--version", action="version",
                     version=f"%(prog)s {__version__} — {_TAGLINE}")
+    ap.add_argument("--list-signatures", nargs="?", const="text",
+                    choices=("text", "json"), default=None, metavar="FORMAT",
+                    help="print the detection table (every product w4f knows, its "
+                         "role, and which signals carry it) and exit — no scan, no "
+                         "network. FORMAT is text (default, greppable) or json. "
+                         "Answers 'does it detect my stack?' without reading source.")
     ap.add_argument("--quiet", action="store_true",
                     help="suppress ALL console output (banner, summary table, "
                          "per-host blocks — useful with --json/--md/--csv)")
@@ -485,9 +491,67 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+# Detection signals a vendor rule may carry, in a stable display order, mapped
+# to the short label shown by --list-signatures. `block` is verify-only (a probe
+# provokes it), so it is tagged to keep the passive/verify line clear.
+_SIGNAL_LABELS = [
+    ("nets", "net"), ("cert", "cert"), ("cname", "cname"), ("ptr", "ptr"),
+    ("headers", "header"), ("cookies", "cookie"), ("ech", "ech"),
+    ("http2", "http2"), ("block", "block(verify)"),
+]
+
+
+def _signature_rows() -> list[dict]:
+    """One row per known product: name, role (edge/add-on/origin), signals.
+
+    Reads the in-memory signature table only — no scan, no network. The role
+    reuses the engine's own `role_of`/`_is_addon` so the listing can never
+    disagree with how a match is actually classified. Add-on is shown in place
+    of the edge/origin role because that is how attribution treats it (a
+    bot-manager is an add-on to the edge, not a rival)."""
+    from w4f.vendors import VENDORS
+    from w4f.attribution import role_of, _is_addon
+    rows = []
+    for name in sorted(VENDORS):
+        rules = VENDORS[name]
+        m = {"vendor": name, "deployment": rules.get("deployment"),
+             "addon": rules.get("addon")}
+        role = "add-on" if _is_addon(m) else role_of(m)
+        signals = [label for key, label in _SIGNAL_LABELS if rules.get(key)]
+        rows.append({"name": name, "role": role,
+                     "deployment": rules.get("deployment"), "signals": signals})
+    return rows
+
+
+def format_signature_list(fmt: str = "text") -> str:
+    """Render the detection table for --list-signatures (text or json)."""
+    rows = _signature_rows()
+    if fmt == "json":
+        return json.dumps(rows, indent=2)
+    namew = max((len(r["name"]) for r in rows), default=4)
+    rolew = max((len(r["role"]) for r in rows), default=4)
+    out = [f"{'PRODUCT':<{namew}}  {'ROLE':<{rolew}}  SIGNALS",
+           f"{'-' * namew}  {'-' * rolew}  {'-' * 7}"]
+    for r in rows:
+        out.append(f"{r['name']:<{namew}}  {r['role']:<{rolew}}  "
+                   f"{', '.join(r['signals'])}")
+    edges = sum(1 for r in rows if r["role"] == "edge")
+    addons = sum(1 for r in rows if r["role"] == "add-on")
+    origins = sum(1 for r in rows if r["role"] == "origin")
+    out.append("")
+    out.append(f"{len(rows)} products — {edges} edge, {addons} add-on, "
+               f"{origins} origin. Passive by default; block(verify) needs --verify.")
+    return "\n".join(out)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = build_parser()
     args = ap.parse_args(argv)
+    # Coverage enumeration is an early exit: no scan, no network, independent of
+    # every other flag (like --version). Print and leave before any target work.
+    if args.list_signatures is not None:
+        print(format_signature_list(args.list_signatures))
+        return 0
     if args.workers < 1:
         ap.error("--workers must be >= 1")
     if args.timeout <= 0:

@@ -117,6 +117,14 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
   is a false-safe). The console header shows `N improved (verify)`, each line is
   tagged, and `diff_results()` returns the count. This is the native tool for the
   two gated calibration changes' validation protocol above.
+- **`--list-signatures` — enumerate the detection table (no scan, no network).**
+  w4f ships 158 signatures but offered no way to see them: the only answer to
+  "does it detect my stack?" was reading source. The flag prints every product,
+  its role (edge / add-on / origin) and the signals that carry it, as a greppable
+  table (`w4f --list-signatures | grep -i cloudflare`) or `--list-signatures json`
+  for a machine-readable coverage table. Reads the in-memory table only — no
+  probe, emits w4f's own signature names (not targets/results). A drift test keeps
+  the listing complete and in step with the live table.
 
 ### Internal
 - `AGENTS.md` trap #14 documents the delegation-regex ReDoS pattern and the rule

@@ -87,7 +87,15 @@ cat httpx.jsonl | w4f                        # or httpx -json lines
 w4f --target api.example.com -v              # full evidence for every host
 w4f --target-file hosts.txt --quiet --json out.json
 w4f --target-file hosts.txt --delay 0.5      # slow down for large lists
+
+w4f --list-signatures                        # every product w4f detects (no scan)
+w4f --list-signatures | grep -i cloudflare   # does it detect my stack?
+w4f --list-signatures json                   # machine-readable coverage table
 ```
+
+`--list-signatures` prints the full detection table — every product, its role
+(edge / add-on / origin) and the signals that carry it — so you can check
+whether your CDN or WAF is covered without running a scan or reading source.
 
 `--html report.html` writes a self-contained, shareable HTML report of a sweep.
 
