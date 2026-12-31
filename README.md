@@ -252,7 +252,7 @@ code scanning, and gates the job on findings:
       www.example.com
     fail-on: origin-exposed,cert-expired,interception
     soft-fail: "true"                 # keep the SARIF even when the gate trips
-- uses: github/codeql-action/upload-sarif@v3
+- uses: github/codeql-action/upload-sarif@v4
   if: always()
   with:
     sarif_file: ${{ steps.w4f.outputs.sarif-file }}
