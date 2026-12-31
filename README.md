@@ -15,21 +15,25 @@ comes back (IP ranges, certificate, CNAME, PTR, DNS HTTPS/SVCB records, headers,
 cookies) with signatures for 148 products. When the evidence is thin or contradictory it
 reports `UNKNOWN` or `AMBIGUOUS` instead of picking a name.
 
-**Why another one?** Most edge/WAF detectors stop at a name. w4f adds two
-things security engineers actually need: it tells you when a WAF is *advertised
-but bypassable* — the header says Cloudflare while the address is a raw origin —
-and it refuses to guess, reporting calibrated confidence and an honest `UNKNOWN`
-instead of a coin flip. Its behaviour is checked against a
+**Why another one?** Most edge/WAF detectors stop at a name. w4f adds what
+security engineers actually need. It tells you when a WAF is *advertised but
+bypassable* — the header says Cloudflare while a sibling address in the same
+A-record is a raw origin — so the thing you are counting on may not be in the
+path. It reports calibrated confidence and an honest `UNKNOWN` instead of a coin
+flip. And on the same passive pass it surfaces the TLS-hygiene findings a fleet
+sweep wants anyway: an **expired** or soon-expiring certificate, **weak crypto**
+(SHA-1 signature, undersized key), and a certificate that does not cover the
+host. Every answer carries its evidence; its behaviour is checked against a
 [reproducible benchmark](scripts/benchmark.py) in CI.
 
 ```console
 $ w4f --target-file hosts.txt
-HOST                  EDGE           CONF  BASIS                TLS     CERT               HTTP  NOTES
-www.example.com:443   cloudflare  HIGH 82  net+cert+cname+http  1.3 h2  Cloudflare 73d      200
-shop.example.net:443  AMBIGUOUS    MED 42  cname+ptr+http       1.3 h2  Amazon 60d          200
-edge.example.io:443   unknown           -  -                    1.3 h2  Let's Encrypt 40d   200
-cdn.example.net:443   akamai       LOW 20  cname                -       -                     -  ERR connect failed: timed out
-api.example.org:443   unknown (nginx)   -  http                 1.3 h2  Let's Encrypt 30d   200
+HOST                  EDGE        CONF     BASIS                TLS     CERT               HTTP NOTES
+www.example.com:443   cloudflare  HIGH 82  net+cert+cname+http  1.3 h2  Cloudflare 73d     200
+shop.example.net:443  AMBIGUOUS   MED 42   cname+ptr+http       1.3 h2  Amazon 60d         200
+api.example.io:443    cloudflare  MED 37   http                 1.3 h2  Let's Encrypt 44d  200  ORIGIN-CAND 1
+old.example.org:443   unknown     -        http                 1.2 h1  Internal CA -12d   200  CERT-EXPIRED CERT-WEAK
+cdn.example.net:443   akamai      LOW 20   cname                -       -                  -    ERR connect failed: timed out
 
 shop.example.net:443
   EDGE    AMBIGUOUS
