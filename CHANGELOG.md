@@ -5,6 +5,25 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.32.0] — 2026-12-31
+
+### Added
+- **Passive HTTP/2 SETTINGS observation (`result.tls.http2`).** When a host
+  negotiates HTTP/2, w4f now reads the SETTINGS frame the server sends unprompted
+  as its connection preface (RFC 7540 §3.5) and records it as `settings` (the
+  named parameters) plus a compact `fingerprint` string. Different edges send
+  characteristically different SETTINGS, so this is a new passive server-side
+  signal — captured on the h2 connection the scan already opens, with **no extra
+  request and no bytes sent** (read-only). It is an OBSERVATION only, not yet used
+  for attribution (promoting it needs a corpus of known-edge fingerprints).
+  - Non-disruptive by construction and independently core-safety reviewed: the
+    read runs after cert/ALPN collection, on a short (0.75s) bounded timeout, on
+    the handshake socket that is closed before the separate HTTP/1.1 GET — so it
+    can't affect the GET or mTLS detection (which happens on that separate
+    connection). The parser was fuzzed (300k+ inputs, no exceptions) and the whole
+    capture is guarded: any failure simply leaves `http2` absent. Captured on both
+    the verified and unverified-cert paths.
+
 ## [0.31.0] — 2026-12-31
 
 ### Added

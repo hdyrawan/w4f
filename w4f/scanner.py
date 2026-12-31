@@ -547,6 +547,11 @@ def tls_probe(host: str, port: int, path: str, timeout: float, do_http: bool) ->
                 verified = True
                 _collect_tls(ts, out)
                 out["chain_verified"] = True
+                # passive HTTP/2 SETTINGS observation (read-only; the server
+                # sends it unprompted after an h2 handshake). Guarded so it can
+                # never disturb the GET, which uses a separate connection.
+                if out.get("alpn") == "h2":
+                    _capture_h2_settings(ts, out)
             # GET over a SEPARATE http/1.1-only connection: if the first
             # handshake negotiated h2, an HTTP/1.1 request on that socket gets
             # a binary HTTP/2 frame back, which reads as garbage. Do it only
@@ -582,6 +587,10 @@ def tls_probe(host: str, port: int, path: str, timeout: float, do_http: bool) ->
                         sock = None  # ownership moved to ts
                         _collect_tls(ts, out)
                         out["chain_verified"] = False
+                        # same passive h2 SETTINGS observation on the unverified
+                        # retry, so a host with a bad cert still gets it
+                        if out.get("alpn") == "h2":
+                            _capture_h2_settings(ts, out)
                 finally:
                     if sock is not None:
                         try:
@@ -610,6 +619,71 @@ def tls_probe(host: str, port: int, path: str, timeout: float, do_http: bool) ->
         out["tls_error"] = f"tls failed: {e}"
     out["chain_verified"] = verified if "chain_verified" not in out else out["chain_verified"]
     return out
+
+
+_H2_SETTINGS = {1: "HEADER_TABLE_SIZE", 2: "ENABLE_PUSH", 3: "MAX_CONCURRENT_STREAMS",
+                4: "INITIAL_WINDOW_SIZE", 5: "MAX_FRAME_SIZE", 6: "MAX_HEADER_LIST_SIZE"}
+
+
+def parse_http2_settings(data: bytes) -> dict | None:
+    """Parse a server's HTTP/2 connection preface and return its first SETTINGS
+    frame as ``{"settings": {name: value}, "fingerprint": "k=v;..."}``.
+
+    Passive: a server sends a SETTINGS frame unprompted as the first frame of the
+    connection (RFC 7540 3.5), so this reads only what the server volunteers — no
+    request, no client preface. Returns None for an empty/short/malformed buffer
+    or a SETTINGS ACK (no parameters). An unknown setting id is kept under its
+    number so a vendor-specific parameter is still observed.
+    """
+    if not data or len(data) < 9:
+        return None
+    off, n = 0, len(data)
+    settings: dict = {}
+    found = False
+    while off + 9 <= n:
+        length = int.from_bytes(data[off:off + 3], "big")
+        ftype = data[off + 3]
+        stream = int.from_bytes(data[off + 5:off + 9], "big") & 0x7fffffff
+        body = off + 9
+        if body + length > n:
+            break  # truncated frame — only the leading SETTINGS is needed
+        if ftype == 0x4 and stream == 0 and length > 0 and length % 6 == 0:
+            for i in range(body, body + length, 6):
+                sid = int.from_bytes(data[i:i + 2], "big")
+                settings[_H2_SETTINGS.get(sid, str(sid))] = int.from_bytes(data[i + 2:i + 6], "big")
+            found = True
+            break
+        off = body + length
+    if not found:
+        return None
+    return {"settings": settings,
+            "fingerprint": ";".join(f"{k}={v}" for k, v in settings.items())}
+
+
+def _capture_h2_settings(ts: ssl.SSLSocket, out: dict) -> None:
+    """Passively record the server's HTTP/2 SETTINGS as an observation (out['http2']).
+
+    Reads only (the server sends SETTINGS unprompted after the h2 handshake), on a
+    short bounded timeout, fully guarded: any failure or a server that waits for
+    the client preface simply leaves ``http2`` absent and never disturbs the rest
+    of the probe. The socket is closed right after, and the GET uses a separate
+    connection, so the temporary read timeout affects nothing else.
+    """
+    try:
+        try:
+            # a conformant server flushes SETTINGS in its handshake flight, so it
+            # arrives within ~1 RTT; a short bound captures nearly every real host
+            # while not stalling a full second-plus on an h2 server that stays
+            # silent waiting for the (never-sent) client preface.
+            ts.settimeout(0.75)
+        except Exception:
+            return
+        data = ts.recv(4096)
+        parsed = parse_http2_settings(data)
+        if parsed:
+            out["http2"] = parsed
+    except Exception:
+        pass  # observation only — never let it affect the probe
 
 
 def _collect_tls(ts: ssl.SSLSocket, out: dict) -> None:
