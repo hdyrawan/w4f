@@ -171,6 +171,73 @@ def _dns_error_class(exc: Exception | None) -> str:
     return "dns-error"
 
 
+def _parse_ech_public_name(b64: str) -> str | None:
+    """Extract the ECH public_name from an ECHConfigList (RFC 9460 `ech`
+    SvcParam, base64). Returns the public_name or None. Never raises.
+
+    ECHConfigList = uint16 len · ECHConfig*; ECHConfig = version(2) len(2)
+    contents; for version 0xfe0d the contents are config_id(1) kem_id(2)
+    public_key(len16·bytes) cipher_suites(len16·bytes) max_name_len(1)
+    public_name(len8·bytes) extensions(len16·bytes). We read only the first
+    config's public_name — the distinctive bit (e.g. `cloudflare-ech.com`).
+    """
+    import base64 as _b64
+    import struct as _struct
+    try:
+        data = _b64.b64decode(b64)
+        if len(data) < 6:
+            return None
+        p = 2                                    # skip list length
+        version, length = _struct.unpack("!HH", data[p:p + 4]); p += 4
+        contents = data[p:p + length]
+        if version != 0xfe0d:
+            return None
+        q = 1 + 2                                # config_id + kem_id
+        pk_len = _struct.unpack("!H", contents[q:q + 2])[0]; q += 2 + pk_len
+        cs_len = _struct.unpack("!H", contents[q:q + 2])[0]; q += 2 + cs_len
+        q += 1                                   # maximum_name_length
+        pn_len = contents[q]; q += 1
+        name = contents[q:q + pn_len].decode("ascii", "replace")
+        return name or None
+    except Exception:
+        return None
+
+
+def _query_https_rr(host: str) -> dict | None:
+    """Query the HTTPS (type 65) DNS record (RFC 9460) via dnspython; parse
+    ALPN, ipv4hint/ipv6hint and ECH. Returns a dict, or None when there is no
+    record or dnspython is absent. Never raises — one bounded, passive query.
+    """
+    if not HAVE_DNS:
+        return None
+    try:
+        ans = _DNS.resolver.resolve(host, "HTTPS", lifetime=6)
+    except Exception as e:
+        log.debug("HTTPS RR lookup failed for %s: %s", host, e)
+        return None
+    out: dict = {"alpn": [], "ipv4hint": [], "ipv6hint": [],
+                 "ech": False, "ech_public_name": None}
+    for r in ans:
+        text = r.to_text()
+        m = re.search(r'alpn="([^"]+)"', text)
+        if m:
+            out["alpn"] = [a for a in m.group(1).split(",") if a]
+        m = re.search(r'ipv4hint="([^"]+)"', text)
+        if m:
+            out["ipv4hint"] = [a for a in m.group(1).split(",") if a]
+        m = re.search(r'ipv6hint="([^"]+)"', text)
+        if m:
+            out["ipv6hint"] = [a for a in m.group(1).split(",") if a]
+        m = re.search(r'ech(?:config)?="([^"]+)"', text)
+        if m:
+            out["ech"] = True
+            out["ech_public_name"] = _parse_ech_public_name(m.group(1))
+        break                                    # first record is enough
+    if not any((out["alpn"], out["ipv4hint"], out["ipv6hint"], out["ech"])):
+        return None
+    return out
+
+
 def resolve(host: str) -> dict:
     """A+AAAA with PTR, and the CNAME chain. Never raises.
 
@@ -218,6 +285,9 @@ def resolve(host: str) -> dict:
                     out["ptr"].append(str(r.target).rstrip("."))
             except Exception as e:
                 log.debug("PTR lookup failed for %s: %s", ip, e)
+        https = _query_https_rr(host)
+        if https:
+            out["https"] = https
     else:
         try:
             infos = socket.getaddrinfo(host, None)
@@ -1201,6 +1271,8 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
         result["cname"] = resolved.get("cname", [])
         result["ptr"] = resolved.get("ptr", [])
         result["ips"] = resolved.get("ips", [])
+        if resolved.get("https"):
+            result["https"] = resolved["https"]
         if not resolved["ips"]:
             result["error"] = "DNS did not resolve"
             result["error_class"] = resolved.get("dns_error") or "dns-error"

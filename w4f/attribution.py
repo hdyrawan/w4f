@@ -247,7 +247,32 @@ def observations(result: dict) -> list[tuple[str, str]]:
         out.append(("HTTP", server))
     elif http.get("status"):
         out.append(("HTTP", http["status"]))
+    hint = https_rr_summary(result)
+    if hint:
+        out.append(("HTTPS-RR", hint))
     return out
+
+
+def https_rr_summary(result: dict) -> str:
+    """One-line summary of the HTTPS (type 65) DNS record, or "" if none.
+
+    A passive, modern observation (RFC 9460): ALPN (h3 support), the ECH
+    posture and its distinctive public_name (e.g. `cloudflare-ech.com`), and
+    the published edge hints. Observation only — it feeds no attribution here.
+    """
+    https = result.get("https") or {}
+    if not https:
+        return ""
+    bits: list[str] = []
+    if https.get("alpn"):
+        bits.append(",".join(https["alpn"]))
+    if https.get("ech"):
+        pn = https.get("ech_public_name")
+        bits.append(f"ECH({pn})" if pn else "ECH")
+    hints = (https.get("ipv4hint") or []) + (https.get("ipv6hint") or [])
+    if hints:
+        bits.append(f"hint {hints[0]}")
+    return " ".join(bits)
 
 
 def attribute(result: dict) -> dict:
@@ -393,6 +418,6 @@ __all__ = [
     "CATEGORY_LABELS", "HARD_CATEGORIES", "HIGH", "LOW", "MEDIUM",
     "STATE_AMBIGUOUS", "STATE_ATTRIBUTED", "STATE_ERROR",
     "STATE_INTERCEPTED", "STATE_UNKNOWN",
-    "attribute", "confidence_band", "evidence_for", "is_weak", "observations",
-    "role_of",
+    "attribute", "confidence_band", "evidence_for", "https_rr_summary",
+    "is_weak", "observations", "role_of",
 ]

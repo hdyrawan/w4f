@@ -314,6 +314,10 @@ def fmt_block(r: dict) -> str:
             _row("  key", f"{cert.get('key_type')} {cert.get('key_size','')}  {cert.get('signature')}")
         )
 
+    hint = ATT.https_rr_summary(r)
+    if hint:
+        lines.append(_row("https-rr", _wrap(hint, _DIM)))
+
     http = tls.get("http")
     if http:
         status = http.get("status", "-")
@@ -762,6 +766,9 @@ def fmt_compact_block(r: dict) -> str:
     if att.get("error"):
         # evidence survived a failed probe — show both, not one or the other
         lines.append(_row2("error", _wrap(str(att["error"])[:80], _CRIT)))
+    hint = ATT.https_rr_summary(r)
+    if hint:
+        lines.append(_row2("https", _wrap(hint, _DIM)))
     lines.extend(_exposure_lines(r))
     return "\n".join(lines)
 

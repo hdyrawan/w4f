@@ -16,6 +16,17 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.16.0] — unreleased
+
+### Added
+- **HTTPS/SVCB DNS record probe + ECH observation (RFC 9460).** When dnspython
+  is present, w4f now queries the HTTPS (type 65) record and reports it as a
+  passive observation: ALPN (h3 support), Encrypted Client Hello posture and its
+  distinctive public_name (e.g. `cloudflare-ech.com`), and the published
+  `ipv4hint`/`ipv6hint` edge IPs. Shown on the console `https` line and in the
+  `https` result field; degrades to nothing without dnspython or without a
+  record. Observation only in this release — it feeds no attribution yet.
+
 ## [0.15.0] — unreleased
 
 ### Changed
