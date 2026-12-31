@@ -16,6 +16,20 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.20.0] — 2026-12-31
+
+### Fixed
+- **Airlock Gateway WAF was silently undetectable passively.** The `airlock`
+  cookie rules were `^al_sess=` / `^al-sess=` — lowercase and anchored to an
+  immediate `=`, so they matched none of the real cookies Airlock sets
+  (`AL_SESS-S`, `AL_SESS_IXOP-S`, `AL_BALANCE-S`, `AL_LB-S`: uppercase, with a
+  `-S`/`_IXOP-S` suffix before the `=`). An Airlock-fronted site therefore read
+  as a bare Apache origin. The rules are now case-insensitive and
+  prefix-anchored on the documented `AL_SESS` / `AL_BALANCE` / `AL_LB` families.
+  A live sweep showed 35 hosts flip from `apache` (origin, no WAF) to `airlock`
+  (on-prem WAF edge, Apache as a layer), 0 regressions. The `--verify` block-page
+  rule ("server detected a syntax error in your request") is unchanged.
+
 ## [0.19.0] — 2026-12-31
 
 ### Fixed
