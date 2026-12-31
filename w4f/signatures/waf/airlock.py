@@ -6,11 +6,14 @@ so — like FortiWeb — it is invisible in the Server string and identified
 PASSIVELY by the `AL_` cookies it sets, or on its block page.
 
 Cookies: Airlock sets session and load-balancing cookies under the default `AL_`
-prefix — observed in the wild as `AL_SESS-S`, `AL_SESS_IXOP-S`, `AL_BALANCE-S`,
-`AL_LB-S` (a `-S`/`_IXOP-S` suffix on the documented `AL_SESS` / `AL_BALANCE`
-names; docs.airlock.com). Match is case-insensitive and prefix-anchored so the
-secure/variant suffixes are caught — the earlier `^al_sess=` rule required a
-lowercase name and an immediate `=`, so it silently missed every real
+prefix. `AL_SESS` (gateway session) and `AL_BALANCE` (load balancing) are named
+in Airlock's own docs (docs.airlock.com); the real responses carry them with a
+`-S` secure / `_IXOP-S` variant suffix (`AL_SESS-S`, `AL_SESS_IXOP-S`,
+`AL_BALANCE-S`). `AL_LB` is not in those docs but is observed as `AL_LB-S` and
+fits the same `AL_`+`-S` convention (an alternate load-balancer cookie), so it
+is included as a weak corroborator. Match is case-insensitive and prefix-anchored
+so the secure/variant suffixes are caught — the earlier `^al_sess=` rule required
+a lowercase name and an immediate `=`, so it silently missed every real
 (uppercase, suffixed) cookie and the WAF read as a bare Apache origin. The `AL_`
 prefix is a configurable Expert Setting Airlock recommends against changing, so
 the default is the overwhelming common case. Block page says "server detected a
