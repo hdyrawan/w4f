@@ -441,3 +441,20 @@ class TestBlockRulesAreModular:
         from w4f.scanner import match_block_page
         out = match_block_page("Request Rejected", "", "support id", "HTTP/1.1 200 OK")
         assert out["vendor"] == "f5-asm"   # not the signature name "f5"
+
+
+def test_runs_on_references_are_edge_carriers_with_nets():
+    # The carrier-confirmed PROTECTED exposure fix keys on `runs_on`: a platform
+    # is PROTECTED when a carrier it runs_on is netblock-confirmed. Guard the
+    # table property the fix depends on — every runs_on target must (a) exist,
+    # (b) be an edge (non-origin) role, and (c) publish nets (else the netblock
+    # confirmation could never fire). A typo or an origin/netless carrier would
+    # silently make the fix a no-op for that platform.
+    for name, rules in VENDORS.items():
+        for carrier in rules.get("runs_on") or []:
+            assert carrier in VENDORS, f"{name} runs_on unknown vendor {carrier!r}"
+            cmeta = VENDORS[carrier]
+            assert cmeta.get("deployment") != "origin", \
+                f"{name} runs_on {carrier}, which is an origin role (not an edge carrier)"
+            assert cmeta.get("nets"), \
+                f"{name} runs_on {carrier}, which publishes no nets — fix can never confirm it"
