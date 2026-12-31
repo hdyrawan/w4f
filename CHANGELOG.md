@@ -14,6 +14,9 @@ publish — see AGENTS.md).
   is a miss not a false positive. Both `deployment: origin`, live-validated. (IBM
   Cloud and DigitalOcean were evaluated and SKIPPED: no documented vendor-owned PTR
   pattern and no usable published netblock — insufficient passive evidence.)
+- **And `contabo`, `leaseweb`.** Same method — Contabo `*.contaboserver.net`,
+  Leaseweb `*.leaseweb.com` (where set; many Leaseweb IPs carry no PTR, so partial
+  but specific coverage). Both `deployment: origin`, live-validated.
 
 ## [0.34.0] — 2026-12-31
 

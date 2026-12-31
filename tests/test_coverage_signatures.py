@@ -143,6 +143,8 @@ POSITIVE = [
     ("vultr", {"ptr": ["45-32-100-50.vultrusercontent.com"]}),
     ("vultr", {"ptr": ["108.61.100.50.choopa.net"]}),
     ("scaleway", {"ptr": ["50-100-15-51.instances.scw.cloud"]}),
+    ("contabo", {"ptr": ["vmi3072597.contaboserver.net"]}),
+    ("leaseweb", {"ptr": ["hosted-by.leaseweb.com"]}),
 ]
 
 NEGATIVE = [
@@ -155,6 +157,8 @@ NEGATIVE = [
     ("linode", {"ptr": ["linodeusercontent.com.evil.org"]}),
     ("vultr", {"ptr": ["vultrusercontent.com.evil.org"]}),
     ("scaleway", {"ptr": ["x.scw.cloud.attacker.com"]}),
+    ("contabo", {"ptr": ["contaboserver.net.evil.org"]}),
+    ("leaseweb", {"ptr": ["x.leaseweb.com.attacker.com"]}),
     ("cdn77", H("server", "my-cdn77-proxy")),
     ("cdn77", IP("79.127.236.10")),
     ("cachefly", H("server", "CFS-Gateway")),
