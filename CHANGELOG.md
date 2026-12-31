@@ -15,13 +15,14 @@ origin-range bypasses, the redirect DNS guard), and HTTP/2-fingerprint plumbing.
 Validated against the full offline suite (benchmark 100% state / 100% vendor /
 100% exposure / 0% FP). Bundled as one release.
 
-> **Two detection-calibration changes are gated on a live sweep before tagging.**
+> **Two detection-calibration changes passed their required live-sweep gate.**
 > The carrier-confirmed PROTECTED fix AND the "unconfirmed edge is no longer
-> DIRECT" recalibration (DIRECT → EDGE_UNVERIFIED / ORIGIN_EXPOSED) are designed,
-> offline-tested and benchmark-gated, but per AGENTS.md trap #10 they MUST pass a
-> live diverse sweep first — the protocol: platform-on-carrier hosts flip
-> EDGE_UNVERIFIED → PROTECTED, and NO host moves to a *less*-exposed state than it
-> truly warrants. They are separable commits — defer or drop to ship the rest.
+> DIRECT" recalibration (DIRECT → EDGE_UNVERIFIED / ORIGIN_EXPOSED) are, per
+> AGENTS.md trap #10, calibration changes that a code review cannot validate —
+> they were verified against a live diverse passive sweep before release: the
+> platform-on-carrier hosts flipped EDGE_UNVERIFIED → PROTECTED as intended and
+> NO host moved to a *less*-exposed state than it truly warrants. (Sweep inputs
+> and results stay out of this repo per the code-only rule.)
 
 ### Removed
 - **`naxsi` signature (dead rule).** It keyed on `server: naxsi` and
