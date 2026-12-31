@@ -63,10 +63,13 @@ CNAME_CASES = [
 
 # (vendor, a real PTR that MUST match, [attack strings that must NOT match])
 PTR_CASES = [
-    ("akamai", "a23-45.deploy.static.akamaitechnologies.com", ["xakamaiy.example.com"]),
+    ("akamai", "a23-45.deploy.static.akamaitechnologies.com",
+     ["xakamaiy.example.com", "host.akamai-lookalike.example", "akamaitechnologies.com.evil.net"]),
     ("cloudflare", None, ["xcloudflarey.example.com"]),
-    ("imperva", "incapdns.net", ["xincapy.example.com"]),
-    ("tencent-edgeone", "edgeone.dnse4.com", ["xedgeoney.example.com"]),
+    ("imperva", "203.0.113.9.ip.incapdns.net",
+     ["xincapy.example.com", "vps.incapacitated-host.example", "incapdns.net.evil.example"]),
+    ("tencent-edgeone", "edgeone.dnse4.com",
+     ["xedgeoney.example.com", "edgeonemine.example", "dnse4.com.evil.example"]),
     ("fastly", "x.fastly.net", ["notfastly.net.evil.com"]),
     ("google-gfe", "xx-yy-zz.1e100.net", ["x1e100.net.evil.com"]),
     ("aws-global-accelerator", "x.awsglobalaccelerator.com", ["awsglobalaccelerator.com.evil.org"]),
