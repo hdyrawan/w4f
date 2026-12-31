@@ -428,6 +428,14 @@ def _publicly_issued(cert) -> bool | None:
     CA/Browser Forum policy. A private CA (corporate, inspection gateway) has no
     reason to do either. Unlike the issuer's name, this is not a word a private
     CA may happen to share with a public one. None when extensions are unreadable.
+
+    This checks PRESENCE of the OID, not VALIDITY: it does not verify the SCT
+    signature against a known CT log, nor that the policy OID is genuinely
+    asserted. A re-signing box that copied an (even empty) SCT extension would
+    read True. That is acceptable: this is a SOFT pin caveat, and the realistic
+    inspection appliances (Fortinet/Zscaler/…) are already caught by name via
+    `_INSPECTION_CA_ISSUERS`; full SCT validation needs the CT log list this
+    offline, stdlib-only tool deliberately does not carry.
     """
     try:
         for ext in cert.extensions:
@@ -1443,16 +1451,22 @@ def pin_trust_warning(cert: dict, chain_verified) -> str | None:
         return None
     if any(ca in issuer for ca in _INSPECTION_CA_ISSUERS):
         return None                            # detect_interception already owns this
-    # Certificate evidence decides when we have it. The issuer NAME is only a
-    # fallback for results that lack it: names give both errors (an inspection
-    # gateway sold by "Cloudflare" reads as public, a small public CA does not).
+    # `publicly_issued` (CT/CABF marks) is authoritative and OVERRIDES the
+    # issuer-name allowlist. The name list is consulted ONLY when the marks are
+    # unreadable (None). Do NOT "fix" this to fall back to the name on a False:
+    # the name list intentionally contains CDN names (e.g. "cloudflare") that a
+    # re-signing gateway impersonates, which is the exact false positive the
+    # marks exist to overrule (see test_gateway_sharing_a_public_ca_name_is_caught
+    # — a leaf issued "Cloudflare, Inc." with no SCT must still warn). A genuine
+    # public CA that merely did not EMBED its SCTs is the rare cost; a forged-name
+    # gateway reading "public" is the vulnerability we refuse to reopen.
     public = cert.get("publicly_issued")
     if public is None:
         public = any(ca in issuer for ca in _PUBLIC_CA_MARKERS)
     if public:
         return None
     name = cert.get("issuer_org") or cert.get("issuer") or "?"
-    return (f"issuer {name!r} is not a recognized public CA; the chain verified "
+    return (f"issuer {name!r} could not be confirmed as a public CA; the chain verified "
             "only against the local trust store, so this connection may be "
             "TLS-inspected — the SPKI pin and certificate may belong to a "
             "middlebox, not the host. Verify the issuer before pinning.")

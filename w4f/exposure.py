@@ -217,12 +217,15 @@ def _ptr_is_origin(ptrs) -> bool:
 
 def _origin_ips(outside: list, ptrs, ptr_by_ip) -> list:
     """Of `outside` (addresses outside every edge range), which are raw hosting
-    origins? When per-IP reverse DNS (``ptr_by_ip``) is available each address is
-    judged on ITS OWN PTR — so a CDN BYOIP address sharing the record is not
-    swept in with the real origin. Without it (an older result, or
-    when per-IP reverse DNS was collected for no address) this falls back to the name-level rule: every out-of-range
-    address when the NAME carries any origin PTR — the conservative, unchanged
-    prior behaviour (a lead the human disambiguates, never a false accusation)."""
+    origins? An address qualifies when it carries a raw-origin PTR OR sits inside
+    an origin provider's own published range (``_in_origin_range`` — the only
+    signal for a cloud that sets no PTR, e.g. OCI). When per-IP reverse DNS
+    (``ptr_by_ip``) is available each address is judged on ITS OWN PTR — so a CDN
+    BYOIP address sharing the record is not swept in with the real origin. Without
+    it (an older result, or when per-IP reverse DNS was collected for no address)
+    this falls back to the name-level rule: every out-of-range address when the
+    NAME carries any origin PTR — the conservative, unchanged prior behaviour (a
+    lead the human disambiguates, never a false accusation)."""
     if not ptr_by_ip and _ptr_is_origin(ptrs):
         return list(outside)
     return [ip for ip in outside
@@ -297,9 +300,10 @@ def _rrset_origin(result: dict, vendor: str) -> dict | None:
     That origin shares the host's A-record with the edge and is reachable
     directly, bypassing it — the classic "origin left in DNS next to the CDN".
 
-    Reuses the ORIGIN_EXPOSED two-part standard (outside every edge range AND an
-    origin PTR), so a CDN's own BYOIP address — outside the published list but
-    never carrying a hosting PTR (trap #10) — is NOT accused. Like
+    Reuses the ORIGIN_EXPOSED standard (outside every edge range AND [a raw-origin
+    PTR or an origin provider's published range]), so a CDN's own BYOIP address —
+    outside the published list, carrying no hosting PTR and in no origin provider's
+    range (trap #10) — is NOT accused. Like
     :func:`origin_candidate`, the finding is name-level: ``scanner.resolve``
     returns one flat PTR list per name, not a PTR per address, so every
     out-of-range address is reported and the human confirms which is the origin.
@@ -728,10 +732,11 @@ def resolvable_siblings(result: dict) -> list[str]:
 def origin_candidate(name: str, ips, ptrs, ptr_by_ip=None) -> dict | None:
     """Pure gate: is this resolved SAN sibling a raw-origin bypass lead?
 
-    Fires only when the name BOTH resolves to one or more addresses outside
-    EVERY known edge range AND its reverse DNS carries a raw-hosting origin
-    suffix. "A different IP" alone never qualifies — the same two-part standard
-    (outside range AND raw origin) that gates ORIGIN_EXPOSED.
+    Fires only when the name resolves to one or more addresses outside EVERY
+    known edge range that are ALSO raw origins — either a reverse-DNS raw-hosting
+    origin suffix OR an address inside an origin provider's published range (a
+    cloud like OCI that sets no PTR). "A different IP" alone never qualifies — the
+    same standard (outside range AND raw origin) that gates ORIGIN_EXPOSED.
 
     When per-IP reverse DNS (``ptr_by_ip``) is supplied, each out-of-range
     address is judged on ITS OWN PTR, so only the genuine origin addresses are
@@ -753,8 +758,8 @@ def origin_candidate(name: str, ips, ptrs, ptr_by_ip=None) -> dict | None:
     origins = _origin_ips(outside, ptrs, ptr_by_ip)
     if origins:
         return {"name": name, "ips": origins,
-                "why": "SAN sibling resolves outside any known edge range and its "
-                       "reverse DNS is a raw hosting origin"}
+                "why": "SAN sibling resolves outside any known edge range to a raw "
+                       "hosting origin (reverse DNS or an origin provider's range)"}
     return None
 
 
