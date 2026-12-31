@@ -48,6 +48,22 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
   cert reorder how its name renders (CVE-2021-42574 class). They are now dropped.
 
 ### Fixed
+- **Three target-input file-parser defects (untrusted recon-export handling).** The
+  `--target-json` / `--target-file` / `--target-csv` loaders take files from other
+  tools (subfinder, amass, httpx), so a malformed or hostile file must fail cleanly,
+  never crash. (1) A `--target-csv` containing a NUL byte or an oversize field made
+  `csv.reader` raise `csv.Error`, which is neither `OSError` nor `ValueError`, so it
+  escaped the loader-dispatch handler as a raw traceback; (2) a pathologically nested
+  `--target-json` raised `RecursionError` (a `RuntimeError`), likewise escaping — both
+  now caught, turned into a clean one-line usage error + exit 2. (3) A UTF-8 BOM
+  (common in Windows-exported files) silently *dropped the first valid target*: the
+  loaders opened with `utf-8`, so the BOM glued to the first token, and since U+FEFF is
+  neither whitespace nor a control char the validator passed the corrupted host
+  through — the real host #1 was never scanned, with zero diagnostic. The loaders now
+  open with `utf-8-sig` (so a BOM-prefixed export also parses instead of erroring), and
+  `_host_from_token` strips a leading BOM to cover the stdin pipeline path too. Found
+  by a target-input hunt; each regression-tested (the other malformed shapes, port
+  edge cases, and de-dup were verified already robust).
 - **Trap #8 survived on the `--verify` path: a healthy host could be booked as a
   provoked block (false PROTECTED).** The passive block-page matcher is gated on a
   refusal status (`status_is_blocking`), but `verify_block()` matched the probe

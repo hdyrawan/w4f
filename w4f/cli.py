@@ -149,7 +149,7 @@ def _load_targets_from_json(path: str) -> list[str]:
     list. The `subdomain` field wins when present; bare strings are used
     as-is. Hosts are trimmed, deduped (case-insensitive), and kept in order.
     """
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8-sig") as f:  # utf-8-sig: strip a leading BOM
         data = json.load(f)
 
     hosts: list[str] = []
@@ -184,7 +184,11 @@ def _host_from_token(tok: str) -> str | None:
     (httpx prints URLs), `httpx -json | w4f` (one JSON object per line, with a
     `url`/`host`/`input` field), or a plain host list — all on stdin.
     """
-    tok = tok.strip()
+    # Strip a leading UTF-8 BOM (U+FEFF): it is neither whitespace nor a control
+    # char, so without this it glues to the first token of a BOM-prefixed stdin
+    # stream and silently corrupts (then loses) the first host. File loaders open
+    # with utf-8-sig; this also covers stdin, which Python does not.
+    tok = tok.strip().lstrip("\ufeff").strip()
     if not tok or tok.startswith("#"):
         return None
     if tok[0] in "{[":                       # httpx -json / jsonl record
@@ -241,7 +245,7 @@ def _read_host_lines(lines) -> list[str]:
 def _load_targets_from_file(path: str) -> list[str]:
     """Read a plain-text host list: one host[:port] per line, # comments
     and blank lines ignored."""
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8-sig") as f:  # utf-8-sig: strip a leading BOM
         return _read_host_lines(f)
 
 
@@ -256,7 +260,7 @@ def _load_targets_from_csv(path: str) -> list[str]:
     import csv
 
     hosts: list[str] = []
-    with open(path, newline="", encoding="utf-8") as f:
+    with open(path, newline="", encoding="utf-8-sig") as f:  # strip a leading BOM
         rows = list(csv.reader(f))
     if not rows:
         return hosts
@@ -625,7 +629,12 @@ def main(argv: list[str] | None = None) -> int:
             continue
         try:
             targets += loader(path)
-        except (OSError, ValueError) as e:  # JSONDecodeError/UnicodeError are ValueErrors
+        except Exception as e:  # noqa: BLE001
+            # ANY parse failure on an untrusted target file is a clean usage error
+            # (exit 2, one line), never a traceback: OSError (unreadable), ValueError
+            # (JSONDecodeError/UnicodeError), csv.Error (NUL byte / oversize field),
+            # RecursionError (pathologically nested JSON), and anything else a hostile
+            # file provokes. BaseException (KeyboardInterrupt/SystemExit) still escapes.
             print(f"error: cannot read {flag} {path!r}: {e}", file=sys.stderr)
             return 2
     # Pipeline mode: no explicit target source and stdin is not a TTY

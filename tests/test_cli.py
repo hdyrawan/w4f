@@ -84,6 +84,20 @@ class TestTargetJson:
         with pytest.raises(json.JSONDecodeError):
             _load_targets_from_json(str(p))
 
+    def test_leading_bom_parses(self, tmp_path):
+        # a BOM-prefixed (Windows-exported) JSON must parse, not error.
+        p = tmp_path / "bom.json"
+        p.write_bytes('\ufeff["a.example.com"]'.encode("utf-8"))
+        assert _load_targets_from_json(str(p)) == ["a.example.com"]
+
+    def test_deeply_nested_json_is_a_clean_error_not_a_traceback(self, tmp_path):
+        # pathological nesting makes json raise RecursionError (a RuntimeError, not a
+        # ValueError); main() must turn it into a clean usage error (exit 2).
+        from w4f.cli import main
+        p = tmp_path / "deep.json"
+        p.write_text("[" * 60000 + "]" * 60000)
+        assert main(["--target-json", str(p)]) == 2
+
 
 class TestTargetFile:
     def test_comments_and_blanks_ignored(self, tmp_path):
@@ -105,6 +119,14 @@ class TestTargetFile:
         import pytest
         with pytest.raises(FileNotFoundError):
             _load_targets_from_file(str(tmp_path / "nope.txt"))
+
+    def test_leading_bom_does_not_corrupt_first_host(self, tmp_path):
+        # a UTF-8 BOM is neither whitespace nor a control char, so without utf-8-sig
+        # it glued to the first token and silently lost host #1.
+        from w4f.cli import _load_targets_from_file
+        p = tmp_path / "bom.txt"
+        p.write_bytes("\ufeffa.example.com\nb.example.com\n".encode("utf-8"))
+        assert _load_targets_from_file(str(p)) == ["a.example.com", "b.example.com"]
 
 
 class TestTargetCsv:
@@ -132,6 +154,21 @@ class TestTargetCsv:
         p = tmp_path / "empty.csv"
         p.write_text("")
         assert _load_targets_from_csv(str(p)) == []
+
+    def test_leading_bom_header_detected(self, tmp_path):
+        # a BOM must not glue to the header cell and break host-column detection.
+        from w4f.cli import _load_targets_from_csv
+        p = tmp_path / "bom.csv"
+        p.write_bytes("\ufeffhost,ip\nx.example.com,1.2.3.4\n".encode("utf-8"))
+        assert _load_targets_from_csv(str(p)) == ["x.example.com"]
+
+    def test_malformed_csv_is_a_clean_error_not_a_traceback(self, tmp_path):
+        # a NUL byte makes csv.reader raise csv.Error, which is neither OSError nor
+        # ValueError; main() must turn it into a clean usage error (exit 2).
+        from w4f.cli import main
+        p = tmp_path / "nul.csv"
+        p.write_bytes(b"host\na.example\x00com\n")
+        assert main(["--target-csv", str(p)]) == 2
 
 
 def _stub_probe(hostport, *a, **k):
