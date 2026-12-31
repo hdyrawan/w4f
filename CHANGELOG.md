@@ -16,6 +16,29 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.26.0] — 2026-12-31
+
+### Added
+- **Passive certificate-health observation (`cert_health`).** w4f already
+  parsed every certificate's remaining validity from its single handshake but
+  only buried it in one line; it now surfaces an **expired** or **expiring-soon**
+  cert as a first-class finding. A cert past its `not_after` reports
+  `cert_health: "expired"`; one within 14 days of expiry that has not already
+  renewed reports `"expiring"`; anything else `"ok"`. The soon-window is the
+  tighter of 14 days or 20% of the certificate's own lifetime, so a healthy
+  short-lived cert (Let's Encrypt's 6-day profile, the CA/Browser-Forum move
+  toward ~47-day maximum validity) — observed mid-life with few days left by
+  design — is not mistaken for a failing renewal, while normal/long certs keep
+  the 14-day floor. Surfaced in
+  the console block (`!cert EXPIRED …` / `EXPIRES in Nd`), the summary-table
+  NOTES column (`CERT-EXPIRED` / `CERT-EXPIRING`), `--md`, a new trailing
+  `--csv` column, and `--sarif` (`w4f/cert-expired` warning, `w4f/cert-expiring`
+  note). This is a pure **observation** about the host's own TLS hygiene,
+  strictly orthogonal to edge attribution and to the exposure verdict — an
+  expired cert never names an edge, exposes an origin, or changes a verdict. It
+  reads only data from the one handshake and sends nothing extra. The `--csv`
+  column is appended at the end, so every existing column index is unchanged.
+
 ## [0.25.0] — 2026-12-31
 
 ### Changed

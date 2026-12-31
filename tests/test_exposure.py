@@ -367,3 +367,83 @@ def test_mixed_rrset_name_level_fallback_without_per_ip_ptr():
     cands = EXP.assess(h).get("origin_candidates") or []
     assert len(cands) == 1
     assert set(cands[0]["ips"]) == {"203.0.113.44", "13.197.169.144"}
+
+
+# --- cert_health: passive TLS-hygiene observation (v0.26.0) ------------------
+
+def test_cert_health_boundaries():
+    assert EXP.cert_health({"days_remaining": -1}) == "expired"
+    assert EXP.cert_health({"days_remaining": 0}) == "expiring"
+    assert EXP.cert_health({"days_remaining": EXP.CERT_SOON_DAYS}) == "expiring"
+    assert EXP.cert_health({"days_remaining": EXP.CERT_SOON_DAYS + 1}) == "ok"
+    assert EXP.cert_health({"days_remaining": 365}) == "ok"
+
+
+def test_cert_health_none_without_expiry():
+    # no cert parsed (DNS/TLS failure, degraded read) -> no finding, not "ok"
+    assert EXP.cert_health({}) is None
+    assert EXP.cert_health({"subject": "CN=x"}) is None
+
+
+def test_cert_health_orthogonal_to_attribution_and_exposure():
+    # an expired cert must not change the edge verdict or the exposure state:
+    # it is a hygiene observation, not an attribution or exposure signal.
+    h = _host(headers=CF_HDRS, ips=[CF_IP])
+    h["tls"]["cert"] = {"days_remaining": -500}
+    h["verdict"] = fingerprint(h)
+    att = attribute(h)
+    assert att.get("vendor") == "cloudflare"
+    assert EXP.assess(h)["exposure"] == EXP.PROTECTED
+    assert EXP.cert_health(h["tls"]["cert"]) == "expired"
+
+
+def _cert_span(total_days, remaining_days):
+    import datetime as _dt
+    na = _dt.datetime(2030, 1, 1, tzinfo=_dt.timezone.utc)
+    nb = na - _dt.timedelta(days=total_days)
+    return {"not_before": nb.isoformat(), "not_after": na.isoformat(),
+            "days_remaining": remaining_days}
+
+
+def test_cert_health_lifetime_ratio_spares_short_lived_certs():
+    # a healthy short-lived cert is observed mid-life with few days left by
+    # design; the lifetime-ratio gate must not flag it as a failing renewal.
+    assert EXP.cert_health(_cert_span(6, 3)) == "ok"      # 0.2*6 = 1.2d window
+    assert EXP.cert_health(_cert_span(47, 20)) == "ok"    # 0.2*47 = 9.4d window
+    # ...but a short-lived cert genuinely near zero still flags
+    assert EXP.cert_health(_cert_span(6, 1)) == "expiring"
+    assert EXP.cert_health(_cert_span(47, 8)) == "expiring"
+
+
+def test_cert_health_absolute_floor_rules_for_long_certs():
+    # for normal/long certs the 14-day absolute floor rules (ratio*lifetime is
+    # larger, so min() keeps 14d), and unknown-lifetime falls back to the floor.
+    assert EXP.cert_health(_cert_span(90, 20)) == "ok"
+    assert EXP.cert_health(_cert_span(90, 13)) == "expiring"
+    assert EXP.cert_health(_cert_span(365, 10)) == "expiring"   # not flagged at 54d (ratio)
+    assert EXP.cert_health(_cert_span(365, 30)) == "ok"
+    assert EXP.cert_health({"days_remaining": 14}) == "expiring"  # no lifetime -> floor
+    assert EXP.cert_health({"days_remaining": 15}) == "ok"
+
+
+def test_cert_lifetime_days_handles_unparseable():
+    assert EXP._cert_lifetime_days({}) is None
+    assert EXP._cert_lifetime_days({"not_before": "garbage", "not_after": "x"}) is None
+
+
+def test_cert_health_degenerate_dates_fall_back_to_floor():
+    # a hostile endpoint controls its own cert's date fields: a reversed
+    # (not_after < not_before) or zero-length (nb == na) span must not crash or
+    # pass a negative/zero lifetime into the ratio gate — it falls back to the
+    # 14-day absolute floor (life > 0 guard), and `expired` is still decided
+    # first from days_remaining.
+    rev = {"not_before": "2030-01-01T00:00:00+00:00",
+           "not_after": "2029-01-01T00:00:00+00:00", "days_remaining": 5}
+    assert EXP.cert_health(rev) == "expiring"      # floor (not ratio of a negative span)
+    assert EXP._cert_lifetime_days(rev) < 0
+    zero = {"not_before": "2030-01-01T00:00:00+00:00",
+            "not_after": "2030-01-01T00:00:00+00:00", "days_remaining": 20}
+    assert EXP._cert_lifetime_days(zero) == 0
+    assert EXP.cert_health(zero) == "ok"           # 20d > 14d floor
+    # expired is decided before the lifetime math even with degenerate dates
+    assert EXP.cert_health({**rev, "days_remaining": -3}) == "expired"

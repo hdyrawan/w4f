@@ -34,6 +34,66 @@ EDGE_UNVERIFIED = "EDGE_UNVERIFIED"  # edge named, but the IP can't be confirmed
 DIRECT = "DIRECT"                  # no edge recognised: the host is reached directly
 UNKNOWN = "UNKNOWN"                # not enough to say (no IP, error, interception)
 
+# A certificate this close to expiry that has NOT already renewed is a finding:
+# ACME issuers (90-day Let's Encrypt) renew ~30 days out, so a cert inside this
+# window is a renewal that is failing, not a healthy mid-cycle cert.
+CERT_SOON_DAYS = 14
+# ...but a short-lived cert is observed mid-life with few days left by design
+# (Let's Encrypt's 6-day profile; the CA/Browser-Forum move toward ~47-day
+# maximum validity). A flat 14-day window would flag every healthy one. So the
+# window is the TIGHTER of CERT_SOON_DAYS or this fraction of the cert's OWN
+# lifetime: for normal/long certs the absolute floor rules; for short-lived
+# certs it tightens proportionally, so a healthy one is never flagged mid-life.
+CERT_SOON_RATIO = 0.2
+
+
+def _cert_lifetime_days(cert: dict) -> float | None:
+    """Total validity span (not_after - not_before) in days, or None if the
+    cert did not carry both parseable timestamps."""
+    import datetime as _dt
+    nb, na = cert.get("not_before"), cert.get("not_after")
+    if not nb or not na:
+        return None
+    try:
+        span = (_dt.datetime.fromisoformat(na) - _dt.datetime.fromisoformat(nb))
+    except (ValueError, TypeError):
+        return None
+    return span.total_seconds() / 86400.0
+
+
+def cert_health(cert: dict, soon_days: int = CERT_SOON_DAYS,
+                soon_ratio: float = CERT_SOON_RATIO) -> str | None:
+    """Passive TLS-hygiene read of a parsed certificate: ``expired`` once
+    ``not_after`` has passed, ``expiring`` when it is within the soon-window of
+    expiry, ``ok`` otherwise, and ``None`` when the cert carried no expiry
+    (nothing was parsed — a DNS/TLS failure, or a degraded read).
+
+    The soon-window is the TIGHTER of ``soon_days`` or ``soon_ratio`` of the
+    cert's own total lifetime, so a short-lived cert (observed mid-life with
+    few days left by design) is not mistaken for a failing renewal. When the
+    lifetime is unknown (no parseable not_before/not_after) the absolute
+    ``soon_days`` floor is used.
+
+    This is an OBSERVATION about the host's own certificate hygiene, strictly
+    orthogonal to both edge attribution (who fronts the host) and the exposure
+    verdict (whether that edge protects it): an expired cert neither names an
+    edge nor exposes an origin. It reads only the certificate already parsed
+    from the single handshake — and sends nothing.
+    """
+    cert = cert or {}
+    days = cert.get("days_remaining")
+    if days is None:
+        return None
+    if days < 0:
+        return "expired"
+    threshold = float(soon_days)
+    life = _cert_lifetime_days(cert)
+    if life is not None and life > 0:
+        threshold = min(threshold, soon_ratio * life)
+    if days <= threshold:
+        return "expiring"
+    return "ok"
+
 # Reverse-DNS suffixes that mark an address as a raw compute/hosting origin
 # rather than a CDN/WAF edge. Hostname-free, vendor-infrastructure only.
 _ORIGIN_PTR = (

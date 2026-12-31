@@ -281,13 +281,16 @@ def fmt_block(r: dict) -> str:
         lines.append(_row("!cert", _wrap(
             f"does NOT cover {r['host']} — presented for: {pf[:70]}", _CRIT)))
     if cert.get("days_remaining") is not None:
-        lines.append(
-            _row(
-                "  valid",
-                f"{cert.get('not_before','')[:10]} -> {cert.get('not_after','')[:10]}"
-                f"  ({cert.get('days_remaining')}d left)",
-            )
-        )
+        from w4f import exposure as EXP
+        _d = cert.get("days_remaining")
+        _span = (f"{cert.get('not_before','')[:10]} -> {cert.get('not_after','')[:10]}"
+                 f"  ({_d}d left)")
+        if _d < 0:
+            lines.append(_row("!cert", _wrap(f"EXPIRED {abs(_d)}d ago  {_span}", _CRIT)))
+        elif _d <= EXP.CERT_SOON_DAYS:
+            lines.append(_row("!cert", _wrap(f"EXPIRES in {_d}d  {_span}", _YELLOW)))
+        else:
+            lines.append(_row("  valid", _span))
     if cert.get("spki_sha256"):
         lines.append(_row("  spki", cert.get("spki_sha256")))
     if r.get("ws"):
@@ -427,6 +430,14 @@ def _flag_tokens(r: dict) -> list[tuple[str, str]]:
         out.append(("INTERCEPTED", _CRIT))
     if r.get("cert_mismatch"):
         out.append(("CERT-MISMATCH", _CRIT))
+    _ch = r.get("cert_health")
+    if _ch is None and (tls.get("cert") or r.get("cert")):
+        from w4f import exposure as _EXP
+        _ch = _EXP.cert_health(tls.get("cert") or r.get("cert") or {})
+    if _ch == "expired":
+        out.append(("CERT-EXPIRED", _CRIT))
+    elif _ch == "expiring":
+        out.append(("CERT-EXPIRING", _YELLOW))
     if _attribution(r).get("header_mismatch"):
         out.append(("CDN-UNVERIFIED", _YELLOW))
     exp = (r.get("exposure") or {}).get("exposure")
@@ -1093,8 +1104,16 @@ def _fmt_md_block(r: dict) -> str:
     if cert.get("san"):
         lines.append(f"- **SAN**: {_md(cert.get('san'))}")
     if cert.get("days_remaining") is not None:
-        lines.append(f"- **Valid**: {cert.get('not_before','')[:10]} → {cert.get('not_after','')[:10]} "
-                     f"({cert.get('days_remaining')}d left)")
+        from w4f import exposure as EXP
+        _d = cert.get("days_remaining")
+        _span = (f"{cert.get('not_before','')[:10]} → {cert.get('not_after','')[:10]} "
+                 f"({_d}d left)")
+        if _d < 0:
+            lines.append(f"- **Valid**: ⚠️ **EXPIRED {abs(_d)}d ago** — {_span}")
+        elif _d <= EXP.CERT_SOON_DAYS:
+            lines.append(f"- **Valid**: ⚠️ **expires in {_d}d** — {_span}")
+        else:
+            lines.append(f"- **Valid**: {_span}")
     if cert.get("spki_sha256"):
         lines.append(f"- **SPKI SHA-256** (pin value): {cert.get('spki_sha256')}")
     if cert.get("signature"):
@@ -1163,6 +1182,8 @@ CSV_HEADER = [
     # appended (0.4.0) — count of raw-origin bypass candidates (A-record origins
     # always; SAN siblings with --origins)
     "origin_candidates",
+    # appended (0.26.0) — passive TLS-hygiene read: expired / expiring / ok
+    "cert_health",
 ]
 
 
@@ -1215,6 +1236,7 @@ def csv_doc(results: list[dict]) -> str:
             (r.get("exposure") or {}).get("exposure", ""),
             bool((r.get("exposure") or {}).get("inconsistent")),
             len((r.get("exposure") or {}).get("origin_candidates") or []),
+            r.get("cert_health", ""),
         ]])
     return buf.getvalue()
 
@@ -1398,6 +1420,32 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
                 "level": "warning",
                 "message": {"text": f"{host}: certificate does not cover {host}"
                                     f" (presented for: {_pf})"},
+                "locations": [{"physicalLocation": {
+                    "artifactLocation": {"uri": _sarif_uri(host, r.get("port"))},
+                    "region": {"startLine": 1}}}],
+                "properties": props,
+            })
+        _ch = r.get("cert_health")
+        if _ch in ("expired", "expiring"):
+            _cd = ((r.get("tls") or {}).get("cert") or r.get("cert") or {}).get("days_remaining")
+            if _ch == "expired":
+                _rule("w4f/cert-expired", "cert-expired",
+                      "the presented TLS certificate has passed its not-after "
+                      "date — expired certificates break clients and signal an "
+                      "unmaintained endpoint", "warning")
+                _msg = f"{host}: TLS certificate EXPIRED ({abs(_cd)}d ago)" if _cd is not None else f"{host}: TLS certificate expired"
+                _lvl = "warning"
+            else:
+                _rule("w4f/cert-expiring", "cert-expiring",
+                      "the presented TLS certificate expires soon and has not "
+                      "renewed — a failing renewal that will break the endpoint",
+                      "note")
+                _msg = f"{host}: TLS certificate expires in {_cd}d" if _cd is not None else f"{host}: TLS certificate expiring soon"
+                _lvl = "note"
+            sarif_results.append({
+                "ruleId": f"w4f/cert-{_ch}",
+                "level": _lvl,
+                "message": {"text": _msg},
                 "locations": [{"physicalLocation": {
                     "artifactLocation": {"uri": _sarif_uri(host, r.get("port"))},
                     "region": {"startLine": 1}}}],
@@ -1600,6 +1648,10 @@ def html_doc(results: list[dict], elapsed: float | None = None,
     exposed = exp.get("ORIGIN_EXPOSED", 0)
     inconsistent = sum(1 for r in results if (r.get("exposure") or {}).get("inconsistent"))
     mismatch = sum(1 for r in results if r.get("cert_mismatch"))
+    cert_bad = sum(1 for r in results
+                   if (r.get("cert_health")
+                       or _EXP.cert_health((r.get("tls") or {}).get("cert")
+                                           or r.get("cert") or {})) in ("expired", "expiring"))
     origin_c = sum(len((r.get("exposure") or {}).get("origin_candidates") or []) for r in results)
     hdr_unver = sum(1 for r in results
                     if (r.get("attribution") or {}).get("header_mismatch"))
@@ -1613,6 +1665,7 @@ def html_doc(results: list[dict], elapsed: float | None = None,
         card("origin-exposed", exposed, "crit" if exposed else ""),
         card("inconsistent", inconsistent, "warn" if inconsistent else ""),
         card("cert mismatch", mismatch, "crit" if mismatch else ""),
+        card("cert expiry", cert_bad, "crit" if cert_bad else ""),
         card("origin leads", origin_c, "crit" if origin_c else ""),
         card("cdn unverified", hdr_unver, "warn" if hdr_unver else ""),
         card("errors", errors, "warn" if errors else ""),
@@ -1664,7 +1717,8 @@ def _risk_sort_key(r: dict):
             or exp.get("origin_candidates"):
         score = 0
     elif (exp.get("inconsistent") or r.get("block") or r.get("interception")
-          or _attribution(r).get("header_mismatch")):
+          or _attribution(r).get("header_mismatch")
+          or r.get("cert_health") == "expired"):
         score = 1
     elif r.get("error") or (r.get("tls") or {}).get("mtls"):
         score = 2
@@ -1675,6 +1729,7 @@ def _risk_sort_key(r: dict):
 
 def _finding_tags(r: dict) -> str:
     import html as _html
+    from w4f import exposure as _EXP
     out = []
     exp = r.get("exposure") or {}
     if exp.get("exposure") == "ORIGIN_EXPOSED":
@@ -1685,6 +1740,12 @@ def _finding_tags(r: dict) -> str:
         out.append('<span class="tag warn">INCONSISTENT</span>')
     if r.get("cert_mismatch"):
         out.append('<span class="tag crit">CERT-MISMATCH</span>')
+    _ch = r.get("cert_health") or _EXP.cert_health(
+        (r.get("tls") or {}).get("cert") or r.get("cert") or {})
+    if _ch == "expired":
+        out.append('<span class="tag crit">CERT-EXPIRED</span>')
+    elif _ch == "expiring":
+        out.append('<span class="tag warn">CERT-EXPIRING</span>')
     if (r.get("tls") or {}).get("mtls"):
         out.append('<span class="tag">mTLS</span>')
     if r.get("block"):

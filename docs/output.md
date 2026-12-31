@@ -94,6 +94,30 @@ finding.
 "cert_mismatch": {"host": "www.example.com", "presented_for": ["default.example.net", "*.example.net"]}
 ```
 
+## Certificate health
+
+`cert_health` is a passive read of the presented certificate's remaining
+validity, set whenever a certificate was parsed: `"expired"` once its
+`not_after` has passed, `"expiring"` within the soon-window of it (a cert this
+close that has not already renewed is a failing renewal), or `"ok"`. The
+soon-window is the tighter of 14 days or 20% of the certificate's own lifetime,
+so a healthy short-lived cert (Let's Encrypt's 6-day profile, the
+CA/Browser-Forum move toward ~47-day maximum validity) — observed mid-life with
+few days left by design — is not flagged, while normal/long certs keep the
+14-day floor. It derives only from the certificate already parsed from the
+single handshake and sends nothing.
+
+It is an **observation about the host's own TLS hygiene**, orthogonal to edge
+attribution and to the `exposure` verdict: an expired certificate neither names
+an edge nor exposes an origin, and it never changes a verdict. An `expired` host
+raises a `w4f/cert-expired` SARIF finding (warning) and `expiring` a
+`w4f/cert-expiring` finding (note); both show in the console block, the NOTES
+column, `--md` and `--csv`.
+
+```json
+"cert_health": "expired"
+```
+
 ## Errors
 
 `error` is a readable message and `error_class` is a stable value for scripts.
