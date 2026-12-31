@@ -79,18 +79,27 @@ def test_noncovering_cert_does_not_mask_origin_exposure():
             "san": ["unrelated.example"], "subject": "unrelated.example",
             "spki_sha256": "cd" * 32}
     ec2 = ["ec2-203-0-113-50.compute-1.amazonaws.com"]
-    r = _host(ips=["203.0.113.50"], ptr=ec2, cert=cert)
-    r["cert_mismatch"] = {"host": r["host"]}
-    out = EXP.assess(r)
+
+    def mk(mismatch, ptr):
+        # mirror probe_one: fingerprint() reads the top-level result['cert'] that
+        # probe_one copies out of tls['cert'] (scanner.py), so set it here too.
+        r = _host(ips=["203.0.113.50"], ptr=ptr, cert=cert)
+        r["cert"] = cert
+        r["verdict"] = fingerprint(r)
+        r["attribution"] = attribute(r)
+        if mismatch:
+            r["cert_mismatch"] = {"host": r["host"]}
+        return r
+
+    # cloudflare attributed by a cert that does NOT cover the host, on a raw origin
+    assert "cert" in (mk(True, ec2)["attribution"].get("basis") or [])
+    out = EXP.assess(mk(True, ec2))
     assert out["exposure"] == EXP.ORIGIN_EXPOSED
     assert "does not cover this host" in out["reason"]
-    # same cert WITHOUT a mismatch (it covers the host) is NOT dragged to exposed
-    r2 = _host(ips=["203.0.113.50"], ptr=ec2, cert=cert)
-    assert EXP.assess(r2)["exposure"] != EXP.ORIGIN_EXPOSED
+    # same cert WITHOUT a mismatch (it covers the host) keeps HARD weight — not exposed
+    assert EXP.assess(mk(False, ec2))["exposure"] != EXP.ORIGIN_EXPOSED
     # a mismatch with NO origin evidence is not an accusation either
-    r3 = _host(ips=["203.0.113.50"], ptr=[], cert=cert)
-    r3["cert_mismatch"] = {"host": r3["host"]}
-    assert EXP.assess(r3)["exposure"] != EXP.ORIGIN_EXPOSED
+    assert EXP.assess(mk(True, []))["exposure"] != EXP.ORIGIN_EXPOSED
 
 
 def test_errored_host_with_verify_block_page_stays_protected():
