@@ -70,3 +70,27 @@ def test_cli_flag_exits_zero_without_scanning(capsys):
     assert f"{len(VENDORS)} products" in capsys.readouterr().out
     assert main(["--list-signatures", "json"]) == 0
     assert json.loads(capsys.readouterr().out)
+
+
+def _load_gen():
+    import importlib.util
+    import pathlib
+    p = pathlib.Path(__file__).resolve().parent.parent / "scripts" / "gen_coverage.py"
+    spec = importlib.util.spec_from_file_location("gen_coverage", p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_coverage_doc_is_fresh_and_complete():
+    # docs/coverage.md is generated from the table; keep it from rotting. Strict
+    # equality catches both a new vendor missing from the page and a removed one
+    # left behind (the check_ranges discipline, offline).
+    gen = _load_gen()
+    assert gen.DOC.exists(), "docs/coverage.md missing — run scripts/gen_coverage.py"
+    assert gen.DOC.read_text(encoding="utf-8") == gen.render(), \
+        "docs/coverage.md is stale — run: python scripts/gen_coverage.py"
+    # and it names every product (the indexable-coverage promise)
+    text = gen.DOC.read_text(encoding="utf-8")
+    for name in VENDORS:
+        assert f"| {name} |" in text

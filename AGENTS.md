@@ -58,6 +58,10 @@ documentation.
   signature, add a positive AND a negative case to `tests/`. The
   `--verify` block-page matcher tests the two field traps (title at end of
   body, localized titles). CI runs 3.10/3.11/3.12 + a no-optional-deps job.
+  Adding/removing a vendor also changes the coverage listing: regenerate the
+  doc with `python scripts/gen_coverage.py` (a test fails if `docs/coverage.md`
+  is stale) — `w4f --list-signatures` is the same table from the CLI. Both read
+  the in-memory table only and emit w4f's own signature names, never targets.
 - **AWS WAF is silent to passive probes.** CloudFront + AWS WAF managed
   rules answer a normal GET with 200 and only block attack-shaped queries
   with 403 + `x-cache: Error from cloudfront` (block page "ERROR: The

@@ -125,6 +125,11 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
   for a machine-readable coverage table. Reads the in-memory table only — no
   probe, emits w4f's own signature names (not targets/results). A drift test keeps
   the listing complete and in step with the live table.
+- **Generated coverage page (`docs/coverage.md`).** The same table as an indexable
+  doc — every product grouped by role (edge / add-on / origin) with its signals —
+  so "does w4f detect X?" is answerable (and search-indexable) without a scan.
+  Built by `scripts/gen_coverage.py` from the live table and guarded by a
+  freshness test, so it cannot drift from the signatures. Linked from the README.
 
 ### Internal
 - `AGENTS.md` trap #14 documents the delegation-regex ReDoS pattern and the rule

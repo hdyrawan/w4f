@@ -93,9 +93,9 @@ w4f --list-signatures | grep -i cloudflare   # does it detect my stack?
 w4f --list-signatures json                   # machine-readable coverage table
 ```
 
-`--list-signatures` prints the full detection table — every product, its role
-(edge / add-on / origin) and the signals that carry it — so you can check
-whether your CDN or WAF is covered without running a scan or reading source.
+`--list-signatures` prints the full [detection table][coverage] — every product,
+its role (edge / add-on / origin) and the signals that carry it — so you can
+check whether your CDN or WAF is covered without running a scan or reading source.
 
 `--html report.html` writes a self-contained, shareable HTML report of a sweep.
 
@@ -337,6 +337,7 @@ The tests run offline against a local TLS server.
 
 [output]: https://github.com/hdyrawan/w4f/blob/main/docs/output.md
 [recipes]: https://github.com/hdyrawan/w4f/blob/main/docs/recipes.md
+[coverage]: https://github.com/hdyrawan/w4f/blob/main/docs/coverage.md
 [model]: https://github.com/hdyrawan/w4f/blob/main/docs/attribution-model.md
 [guide]: https://github.com/hdyrawan/w4f/blob/main/docs/vendor-signatures.md
 [accuracy]: https://github.com/hdyrawan/w4f/blob/main/docs/accuracy.md
