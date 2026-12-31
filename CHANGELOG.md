@@ -108,6 +108,15 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
   the final weight require a live diverse sweep to calibrate (traps #10/#12), so
   this change is inert until that lands — a guard test asserts the table stays
   empty. (A malformed h2 observation is handled without raising.)
+- **`--baseline` surfaces `improved` exposure moves (calibration-validation aid).**
+  A regression is a host that LOST protection (the page / exit 3). The diff now
+  also reports the opposite direction — a host whose exposure moved to a
+  *more-protected* state (`DIRECT → PROTECTED`) — as `improved`: never a page and
+  it does not change the exit code, but it is the exact review list when
+  validating a detection-calibration change (a host softened without justification
+  is a false-safe). The console header shows `N improved (verify)`, each line is
+  tagged, and `diff_results()` returns the count. This is the native tool for the
+  two gated calibration changes' validation protocol above.
 
 ### Internal
 - `AGENTS.md` trap #14 documents the delegation-regex ReDoS pattern and the rule

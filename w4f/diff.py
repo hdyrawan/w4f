@@ -68,11 +68,20 @@ def _host_changes(old: dict, new: dict) -> list[dict]:
     # that became unreachable (new error) is a change carried by the error field.
     o_exp, n_exp = _exposure(old), _exposure(new)
     if o_exp != n_exp:
-        worse = (n_exp in _EXPOSED_STATES
-                 and _EXPOSURE_RANK.get(n_exp, 2) > _EXPOSURE_RANK.get(o_exp, 2)
-                 and not new.get("error"))
+        o_rank, n_rank = _EXPOSURE_RANK.get(o_exp, 2), _EXPOSURE_RANK.get(n_exp, 2)
+        worse = (n_exp in _EXPOSED_STATES and n_rank > o_rank and not new.get("error"))
+        # Direction is orthogonal to page-worthiness. "regressed" is the paging
+        # regression (protection lost). "improved" (a move to a demonstrably
+        # MORE-protected state) is NOT an alert — but it is the exact review list
+        # when VALIDATING a detection-calibration change: a wrongly-softened host
+        # is a false-safe, so a calibration edit must be checked for improvements
+        # it cannot justify. "lateral" is a less-certain move (to/from UNKNOWN /
+        # EDGE_UNVERIFIED) with no protection delta. Severity is unchanged, so the
+        # regression count and CI exit code are untouched.
+        direction = ("regressed" if worse else
+                     "improved" if n_rank < o_rank else "lateral")
         out.append({"field": "exposure", "severity": REGRESSION if worse else CHANGE,
-                    "old": o_exp, "new": n_exp})
+                    "old": o_exp, "new": n_exp, "direction": direction})
 
     # A host that newly became inconsistent, or newly leaked an origin candidate.
     o_inc = bool(_exp_dict(old).get("inconsistent"))
@@ -113,9 +122,11 @@ def _host_changes(old: dict, new: dict) -> list[dict]:
 def diff_results(old: list[dict], new: list[dict]) -> dict:
     """Compare two result lists keyed by hostport.
 
-    Returns ``{added, removed, changed, regressions}`` where ``changed`` is a
-    list of ``{hostport, changes:[...]}`` and ``regressions`` is the count of
-    hosts carrying at least one regression (the number worth alerting on).
+    Returns ``{added, removed, changed, regressions, improved}`` where ``changed``
+    is a list of ``{hostport, changes:[...]}``, ``regressions`` is the count of
+    hosts carrying at least one regression (the number worth alerting on), and
+    ``improved`` is the count of hosts whose exposure moved to a more-protected
+    state (the review list when validating a calibration change — never a page).
     """
     # Tolerate a malformed baseline (a list of non-dicts, e.g. a target-json
     # file picked by mistake) — never raise on bad input. Duplicate hostports
@@ -131,14 +142,17 @@ def diff_results(old: list[dict], new: list[dict]) -> dict:
     removed = sorted(o_by[k]["hostport"] for k in set(o_by) - set(n_by))
     changed = []
     regressions = 0
+    improved = 0
     for k in sorted(set(o_by) & set(n_by)):
         ch = _host_changes(o_by[k], n_by[k])
         if ch:
             changed.append({"hostport": n_by[k]["hostport"], "changes": ch})
             if any(c["severity"] == REGRESSION for c in ch):
                 regressions += 1
+            if any(c.get("direction") == "improved" for c in ch):
+                improved += 1
     return {"added": added, "removed": removed, "changed": changed,
-            "regressions": regressions}
+            "regressions": regressions, "improved": improved}
 
 
 def has_regressions(d: dict) -> bool:

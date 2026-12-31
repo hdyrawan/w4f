@@ -1587,7 +1587,10 @@ def fmt_diff(d: dict) -> str:
     from w4f import diff as _D
     lines: list[str] = []
     reg = d.get("regressions", 0)
+    imp = d.get("improved", 0)
     head = f"changes since baseline — {reg} regression{'' if reg == 1 else 's'}"
+    if imp:                                     # not a page; the calibration-review list
+        head += f", {imp} improved (verify)"
     width = min(_term_width() or 72, 72)
     lines.append(_wrap("── " + head + " " + "─" * max(0, width - len(head) - 4),
                        _CRIT if reg else _DIM))
@@ -1603,6 +1606,8 @@ def fmt_diff(d: dict) -> str:
             tag = c["severity"].upper() if c["severity"] == _D.REGRESSION else c["severity"]
             def _clip(v): return (str(v)[:57] + "…") if len(str(v)) > 58 else str(v)
             arrow = f"{_clip(c.get('old'))} → {_clip(c.get('new'))}"
+            if c.get("direction") == "improved":
+                arrow += "  (improved — verify)"
             lines.append("  " + _wrap(f"{tag:<11}{c['field']}: {arrow}",
                                       _DIFF_COLOR.get(c["severity"], "")))
     if not (d.get("added") or d.get("removed") or d.get("changed")):

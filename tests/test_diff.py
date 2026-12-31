@@ -67,7 +67,8 @@ def test_mtls_and_error_transitions():
 
 def test_identical_scans_have_no_changes():
     d = diff.diff_results([_r("a:443")], [_r("a:443")])
-    assert d == {"added": [], "removed": [], "changed": [], "regressions": 0}
+    assert d == {"added": [], "removed": [], "changed": [], "regressions": 0,
+                 "improved": 0}
 
 
 def test_cli_exit_3_on_regression(tmp_path, monkeypatch):
@@ -166,3 +167,44 @@ def test_diff_results_total_on_malformed_but_list_baseline():
     for bad in malformed:
         assert isinstance(diff.diff_results(bad, good), dict)
         assert isinstance(diff.diff_results(good, bad), dict)
+
+
+def test_exposure_improvement_is_counted_and_tagged_for_validation():
+    # DIRECT -> PROTECTED is a move to a MORE-protected state: not a regression
+    # (severity stays CHANGE, so CI exit codes are unaffected), but it IS the
+    # review list when validating a calibration change — tagged `improved` and
+    # counted in `improved`, never in `regressions`.
+    d = diff.diff_results([_r("a:443", exposure="DIRECT")],
+                          [_r("a:443", exposure="PROTECTED")])
+    assert d["regressions"] == 0
+    assert d["improved"] == 1
+    exp = next(c for c in d["changed"][0]["changes"] if c["field"] == "exposure")
+    assert exp["severity"] == diff.CHANGE
+    assert exp["direction"] == "improved"
+
+
+def test_exposure_regression_direction_is_regressed_not_improved():
+    d = diff.diff_results([_r("a:443", exposure="PROTECTED")],
+                          [_r("a:443", exposure="ORIGIN_EXPOSED")])
+    assert d["improved"] == 0
+    exp = next(c for c in d["changed"][0]["changes"] if c["field"] == "exposure")
+    assert exp["direction"] == "regressed"
+
+
+def test_exposure_to_unknown_is_lateral_not_improved():
+    # PROTECTED -> EDGE_UNVERIFIED is "less certain", not "more protected":
+    # lateral, so it is neither a regression nor an improvement to verify.
+    d = diff.diff_results([_r("a:443", exposure="PROTECTED")],
+                          [_r("a:443", exposure="EDGE_UNVERIFIED")])
+    assert d["regressions"] == 0 and d["improved"] == 0
+    exp = next(c for c in d["changed"][0]["changes"] if c["field"] == "exposure")
+    assert exp["direction"] == "lateral"
+
+
+def test_fmt_diff_surfaces_improved_count_and_marker():
+    from w4f.report import fmt_diff
+    d = diff.diff_results([_r("a:443", exposure="DIRECT")],
+                          [_r("a:443", exposure="PROTECTED")])
+    out = fmt_diff(d)
+    assert "1 improved (verify)" in out
+    assert "improved — verify" in out

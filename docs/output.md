@@ -274,6 +274,19 @@ time.
 Exit 1 (a host errored) takes precedence over 3, so a scheduled run should treat
 **both** 1 and 3 as "look at this" — an errored host can mask a regression.
 
+### Validating a calibration change with `--baseline`
+
+A regression is a host that lost protection (the page). `--baseline` also
+surfaces the **opposite** direction: a host whose exposure moved to a
+*more-protected* state (e.g. `DIRECT → PROTECTED`) is reported as `improved` —
+never a regression, never a page, and it does **not** change the exit code. It is
+the review list when you change detection calibration: a host softened without
+justification is a false-safe. The console diff header shows the count
+(`N improved (verify)`), each such line is tagged `(improved — verify)`, and
+`diff_results()` returns the `improved` count. To validate a calibration change,
+run the old and new builds over the same hosts with `--json`, diff them, and
+confirm every `improved` host genuinely gained protection.
+
 ### `--fail-on` — gate CI on findings
 
 By default w4f exits 0 whatever it finds (an error forces 1, a baseline
