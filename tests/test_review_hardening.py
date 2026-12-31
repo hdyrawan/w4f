@@ -31,6 +31,18 @@ def test_csv_formula_injection_neutralised():
     assert "'=HYPERLINK" in out
 
 
+def test_csv_nul_byte_does_not_abort_output():
+    # A NUL (\x00) is unescapable by the stdlib csv writer in every quoting mode
+    # ("need to escape, but no escapechar set"), so one host carrying one in any
+    # field used to crash the whole --csv. csv_doc must strip it, not raise.
+    out = csv_doc([
+        {"host": "a\x00b.example", "port": 443, "error": "x\x00y"},
+        {"host": "ok.example", "port": 443, "error": None},
+    ])
+    assert "\x00" not in out          # stripped, not written
+    assert "ok.example" in out        # the whole document still renders
+
+
 def test_internal_literal():
     assert _is_internal_literal("169.254.169.254")
     assert _is_internal_literal("127.0.0.1")

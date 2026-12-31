@@ -1222,8 +1222,20 @@ CSV_HEADER = [
 
 
 def _csv_safe(v):
-    """Neutralise spreadsheet formula injection in server-controlled cells."""
-    if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r"):
+    """Make one cell safe for CSV output.
+
+    Two hazards, in order: (1) control characters the stdlib csv writer cannot
+    escape — a NUL (`\\x00`) raises "need to escape, but no escapechar set" in
+    every quoting mode and would abort the whole `--csv` for one bad host, so
+    strip controls via `sanitize_text` (which also folds tab/newline to spaces);
+    (2) spreadsheet formula injection in server-controlled cells. Non-strings
+    (port ints, etc.) pass through untouched.
+    """
+    if not isinstance(v, str):
+        return v
+    from w4f.scanner import sanitize_text
+    v = sanitize_text(v)
+    if v[:1] in ("=", "+", "-", "@"):
         return "'" + v
     return v
 
