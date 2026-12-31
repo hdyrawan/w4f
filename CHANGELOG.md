@@ -5,6 +5,62 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.37.0] — unreleased
+
+Hardening bundle: proactive-audit fixes, a ReDoS class, raw-wire-parser
+robustness, and CI/diff fail-closed behaviour. All changes were caught by
+internal audits and four adversarial bug-hunts, not field reports; validated
+against the full offline suite (benchmark 100% state / 100% vendor / 0% FP). No
+detection-calibration change (those await a live sweep). Bundled as one release.
+
+### Security
+- **ReDoS in seven delegation regexes.** CNAME/PTR rules (akamai, chinacache,
+  volcengine, jiasule, knownsec, netease, tencent-edgeone) used a
+  `(?:[a-z0-9-]+\.)*` subdomain prefix that backtracks catastrophically on
+  crafted CNAME/PTR text a hostile target controls (~500 ms on one input,
+  ×158 vendors = a scan hang). The prefix is redundant for `re.search` — removed,
+  proven match-set-identical across a 9.6k-hostname corpus. `test_regex_redos.py`
+  now stress-tests every signature and block-page regex and fails above 50 ms.
+- **Trojan-Source in certificate fields.** `sanitize_text` stripped only C0/C1
+  controls, so Unicode bidi overrides / zero-width characters in a cert
+  subject/issuer/SAN reached the terminal, `--md` and `--html`, letting a hostile
+  cert reorder how its name renders (CVE-2021-42574 class). They are now dropped.
+
+### Fixed
+- **A non-covering certificate no longer masks an exposed origin.** A cert that
+  does not cover the scanned host (`cert_mismatch`) was counted as HARD evidence
+  and suppressed `ORIGIN_EXPOSED`; it is now excluded from the HARD basis (a
+  *covering* cert keeps its weight, so a BYOIP edge is still protected).
+- **Bare-LF HTTP responses are parsed.** A response terminated with `\n\n`
+  instead of `\r\n\r\n` (RFC 7230 §3.5; some appliances/embedded WAFs) lost every
+  header, cookie and title and fingerprinted as "unknown edge" — a silent
+  false-negative. CRLF and bare-LF now parse identically.
+- **`--baseline` fails closed on a malformed baseline.** A baseline that is a list
+  of wrong-shaped dicts raised a traceback (exit 1, which CI reads as "a host
+  errored") instead of a clean result; the diff is now total.
+- **Address-family gap is named honestly.** An IPv6-only host behind a vendor that
+  publishes only IPv4 ranges said the vendor "has no published ranges" (false); it
+  now says "publishes no IPv6 ranges". Verdict unchanged.
+- **Degraded mode (no `dnspython`) collects PTR** via a `socket.gethostbyaddr`
+  fallback, restoring the raw-origin PTR detectors and the origin-PTR exposure
+  heuristic that were silently disabled.
+- **Delegation anchoring tightened.** imperva/akamai/tencent-edgeone PTR anchored
+  to their verified domains (`incapdns.net` / `akamaitechnologies.com` /
+  `dnseN.com`); the unverifiable tencent `tcdn` CNAME alternative dropped;
+  aws-s3 CNAME anchored and its region-less form fixed; netscaler `ns_` Server
+  match stops substring-matching `dns_`.
+- **One host's interpretation error no longer aborts a concurrent sweep.**
+  `attribute()`/exposure are guarded so a failure degrades that one host instead
+  of raising out of `probe_one`.
+- **Smaller:** throttle backoff now recognises reason-phrase-less `429/503`;
+  `_status` parse accepts a reason-phrase-less `403`; `--md` escapes markdown
+  link/image injection; `_csv_safe` catches a whitespace-prefixed formula; a
+  `:`-only header line and a hostile HTTPS-RR hint list are both bounded.
+
+### Internal
+- `AGENTS.md` trap #14 documents the delegation-regex ReDoS pattern and the rule
+  against reintroducing it.
+
 ## [0.36.0] — 2026-12-31
 
 User-reported bug batch (reproduced): correctness + CI-gating + SSRF hardening.
