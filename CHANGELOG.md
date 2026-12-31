@@ -213,6 +213,15 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
   both optional deps importable, non-root).
 
 ### Internal
+- **The output fuzzer now covers the `--html` report (XSS lock).** The seeded
+  formatter fuzz exercised every serializer except `html_doc` — the one an operator
+  opens in a browser, where an escaping gap is stored XSS. An audit confirmed the
+  HTML path escapes every host-controlled field correctly (`html.escape(quote=True)`,
+  no `href`/`src`/`script`/CSS context), but it was guarded only by a fixed-input
+  test. The fuzz loop now renders `html_doc` on each hostile result and asserts no
+  payload tag-open (`<script>alert(1)`, `<img … onerror`, an attribute breakout)
+  survives unescaped — a defeated-escaping check confirms the markers bite. Found by
+  an output-safety hunt (HTML/SARIF/metrics otherwise verified sound).
 - **No redundant second GET to an mTLS endpoint.** The GET validates the chain
   first and retries once unverified on a certificate error (a bank's untrusted root
   is still worth its headers). But `certificate required` is the server demanding a

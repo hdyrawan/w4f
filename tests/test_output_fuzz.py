@@ -6,9 +6,11 @@ attribution/exposure into the console/markdown/csv/sarif/json/metrics output. A
 formatter is where output-safety lives (sanitize_text, markdown/HTML escaping,
 CSV formula-injection neutralisation), so an escaping edge case here is a real
 bug. This fuzzer builds hostile result trees, runs the real pipeline to populate
-them, then renders through all seven formatters, asserting: no renderer raises,
-SARIF and JSON are valid JSON, and no CSV cell leads (after lstrip) with a
-spreadsheet-formula character — the `_csv_safe` contract.
+them, then renders through all eight formatters, asserting: no renderer raises,
+SARIF and JSON are valid JSON, no CSV cell leads (after lstrip) with a
+spreadsheet-formula character (the `_csv_safe` contract), and no hostile tag-open
+survives into the HTML report in an executable position (the html.escape contract —
+the --html report is opened in a browser, so an escaping gap there is stored XSS).
 
 A 25k-iteration exploratory run was clean; this seeded 1200-iteration guard
 (~3s) keeps the output layer crash- and injection-safe under future edits.
@@ -31,7 +33,8 @@ _HOSTILE = [
     "cloudflare", "\u202eRTL", "\x00\x01\x07", "incap_ses_1=a", "cf-ray", " -lead",
     "104.18.0.10", "::1", "<script>alert(1)</script>", "\n\r\ninjected: 1",
     "x.edgekey.net", "AmazonS3", "\u4e00\u4e8c\u4e09" * 50, "\U0001f525" * 30,
-    "1:4096,3:100|5|4",
+    "1:4096,3:100|5|4", '"><img src=x onerror=alert(1)>', "' onmouseover='alert(1)",
+    "javascript:alert(1)",
 ]
 
 
@@ -83,6 +86,15 @@ def test_formatters_never_raise_and_stay_safe():
         assert isinstance(R.fmt_compact_block(r), str)
         assert isinstance(R.md_doc([r]), str)
         assert isinstance(R.metrics_doc([r]), str)
+        # HTML report: an operator opens it in a browser, so a hostile value must
+        # never reach an executable position. Assert the payload-specific tag-opens
+        # never survive unescaped (robust even if the template later adds its own
+        # <script>). html.escape(quote=True) must turn every payload < into &lt;.
+        html = R.html_doc([r])
+        assert isinstance(html, str)
+        assert "<script>alert(1)" not in html
+        assert "<img src=x onerror" not in html
+        assert "' onmouseover='alert(1)" not in html  # attribute breakout neutralised
         # SARIF and JSON must be valid JSON documents
         json.loads(R.sarif_doc([r]))
         json.loads(json.dumps(r, default=str))
