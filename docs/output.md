@@ -263,6 +263,13 @@ that names none (`--fail-on ""`, `--fail-on ,`) is a usage error (exit 2), never
 a silently disabled gate — a safety check that quietly does nothing is worse
 than none.
 
+The `cert-expired`, `cert-expiring` and `cert-weak` conditions need the
+`cryptography` package (the `w4f[full]` extra): without it certificates are not
+parsed, so those conditions can never match. Rather than pass the gate silently,
+w4f **warns** when such a condition is gated without `cryptography`, and **errors
+(exit 2)** when the gate is made *only* of those conditions — a wholly
+unevaluable gate is as unsafe as an empty one.
+
 ```bash
 # break the build if any monitored host exposes its origin or ships a bad cert
 w4f --target-json hosts.json --fail-on origin-exposed,cert-expired,cert-weak --quiet

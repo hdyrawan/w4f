@@ -5,6 +5,20 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.30.1] — 2026-12-31
+
+### Fixed
+- **`--fail-on` no longer passes a cert gate silently when `cryptography` is
+  absent.** Without the `cryptography` package (the `w4f[full]` extra),
+  certificates are not parsed, so `cert-expired`/`cert-expiring`/`cert-weak`
+  could never match — a plain `pip install w4f` + `--fail-on cert-expired` would
+  exit 0 against an expired certificate, a dangerous false pass for a CI gate.
+  w4f now **warns** when a cert condition is gated without `cryptography`, and
+  **errors (exit 2)** when the gate consists only of such conditions (a wholly
+  unevaluable gate is as unsafe as an empty one). Conditions that do not need
+  `cryptography` are unaffected. Found by smoke-testing the published package in
+  a clean environment.
+
 ## [0.30.0] — 2026-12-31
 
 ### Added

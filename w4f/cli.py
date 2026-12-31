@@ -15,7 +15,7 @@ from w4f.banner import BANNER
 from w4f.report import (csv_doc, fmt_block, fmt_compact_block, fmt_rollup, html_doc, metrics_doc,
                         fmt_summary_table, md_doc, needs_detail_block,
                         sarif_doc)
-from w4f.scanner import probe_one, split_hostport, valid_port
+from w4f.scanner import HAVE_CRYPTO, probe_one, split_hostport, valid_port
 
 
 _TAGLINE = "passive TLS / CDN / WAF / edge fingerprinting"
@@ -491,6 +491,23 @@ def main(argv: list[str] | None = None) -> int:
                          + ", ".join(_FAIL_ON_CHECKS) + ", any")
             ap.error(f"--fail-on: unknown condition {bad!r}; choose from "
                      + ", ".join(_FAIL_ON_CHECKS) + ", any")
+        # certs are only parsed when `cryptography` is installed; without it the
+        # cert-* conditions can never match and would SILENTLY pass the gate.
+        if not HAVE_CRYPTO:
+            _blind = [c for c in fail_on_checks
+                      if c in ("cert-expired", "cert-expiring", "cert-weak")]
+            if _blind and all(c in _blind for c in fail_on_checks):
+                # the whole gate is blind -- as useless (and as unsafe) as an
+                # empty spec, so fail closed rather than pass green.
+                ap.error("--fail-on " + ",".join(_blind) + " needs the "
+                         "'cryptography' package: certificates are not parsed "
+                         "without it, so these conditions can never match "
+                         "(install w4f[full])")
+            if _blind:
+                print("warning: --fail-on " + ", ".join(_blind) + " cannot be "
+                      "evaluated without 'cryptography' (certificates are not "
+                      "parsed; install w4f[full]); the other conditions still "
+                      "apply", file=sys.stderr)
     for flag, val in (("--path", args.path), ("--ws", args.ws)):
         if val and (not val.startswith("/") or any(
                 ord(c) <= 0x20 or ord(c) == 0x7F for c in val)):

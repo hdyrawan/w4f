@@ -384,6 +384,7 @@ class TestFailOn:
 
     def test_main_exits_4_on_match(self, monkeypatch, capsys):
         from w4f.cli import main
+        monkeypatch.setattr("w4f.cli.HAVE_CRYPTO", True)
         self._stub(monkeypatch, cert_health="expired")
         rc = main(["--target", "h.example.com", "--no-http", "--quiet",
                    "--fail-on", "cert-expired"])
@@ -392,6 +393,7 @@ class TestFailOn:
 
     def test_main_exits_0_when_no_match(self, monkeypatch):
         from w4f.cli import main
+        monkeypatch.setattr("w4f.cli.HAVE_CRYPTO", True)
         self._stub(monkeypatch, cert_health="ok")
         rc = main(["--target", "h.example.com", "--no-http", "--quiet",
                    "--fail-on", "cert-expired"])
@@ -401,6 +403,7 @@ class TestFailOn:
         # a host that BOTH errored AND matches the gate -> exit 4 (the gate the
         # user asked for), not the generic errored-host exit 1
         from w4f.cli import main
+        monkeypatch.setattr("w4f.cli.HAVE_CRYPTO", True)
         self._stub(monkeypatch, cert_health="expired", error="boom")
         rc = main(["--target", "h.example.com", "--no-http", "--quiet",
                    "--fail-on", "cert-expired"])
@@ -412,6 +415,7 @@ class TestFailOn:
         # earlier would hand CI an empty/missing artifact -- guard against it.
         import json
         from w4f.cli import main
+        monkeypatch.setattr("w4f.cli.HAVE_CRYPTO", True)
         self._stub(monkeypatch, cert_health="expired")
         sarif = tmp_path / "w4f.sarif"
         rc = main(["--target", "h.example.com", "--no-http", "--quiet",
@@ -420,6 +424,34 @@ class TestFailOn:
         data = json.loads(sarif.read_text())
         assert any(x["ruleId"] == "w4f/cert-expired"
                    for x in data["runs"][0]["results"])
+
+    def test_cert_gate_without_cryptography_fails_closed(self, monkeypatch):
+        # a gate made ONLY of cert conditions is blind without cryptography (certs
+        # aren't parsed), so it would silently pass -- fail closed (exit 2) instead
+        from w4f.cli import main
+        monkeypatch.setattr("w4f.cli.HAVE_CRYPTO", False)
+        with pytest.raises(SystemExit) as ei:
+            main(["--target", "h.example.com", "--fail-on", "cert-expired,cert-weak"])
+        assert ei.value.code == 2
+
+    def test_cert_gate_mixed_without_cryptography_warns_and_proceeds(self, monkeypatch, capsys):
+        # a mixed gate keeps the evaluable conditions but warns about the blind ones
+        from w4f.cli import main
+        monkeypatch.setattr("w4f.cli.HAVE_CRYPTO", False)
+        self._stub(monkeypatch)  # clean host: origin-exposed won't match -> rc 0
+        rc = main(["--target", "h.example.com", "--no-http", "--quiet",
+                   "--fail-on", "cert-weak,origin-exposed"])
+        err = capsys.readouterr().err
+        assert "cryptography" in err and "cert-weak" in err
+        assert rc == 0
+
+    def test_cert_gate_with_cryptography_no_warning(self, monkeypatch, capsys):
+        from w4f.cli import main
+        monkeypatch.setattr("w4f.cli.HAVE_CRYPTO", True)
+        self._stub(monkeypatch)
+        main(["--target", "h.example.com", "--no-http", "--quiet",
+              "--fail-on", "cert-expired"])
+        assert "cryptography" not in capsys.readouterr().err
 
     def test_empty_spec_errors_not_silent(self):
         # a spec that names no condition must error (exit 2), never silently
