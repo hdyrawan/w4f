@@ -195,6 +195,11 @@ Validated against the full offline suite (benchmark 100% state / 100% vendor /
   both optional deps importable, non-root).
 
 ### Internal
+- **The signature loader now rejects an uppercase header key.** A rule keyed on
+  `X-Cache` (or a `requires` header name) would load cleanly and then match nothing,
+  because the parser lowercases every header name — the trap-#13 "ships but never
+  fires" class, for header names. No shipped signature was affected (all 159 already
+  use lowercase keys); this guards future contributors. Found by a matching-engine hunt.
 - **Azure Front Door ranges refreshed to the current published form.** The
   "check by hand" release step was run against `ServiceTags_Public_20261221`:
   coverage was already current, but Microsoft had re-subnetted 5 blocks (e.g.

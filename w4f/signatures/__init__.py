@@ -101,6 +101,13 @@ def _validate_requires(name: str, requires) -> None:
                     f"{name}: requires kind {kind!r} not in {sorted(_REQUIRE_KINDS)}")
             if "re" in spec:
                 _validate_regex(f"{name}.requires.{kind}", spec["re"])
+            if kind == "header":
+                hn = spec.get("name")
+                # same lowercase rule as the headers table: the gate reads
+                # headers[spec['name']] verbatim, so an uppercase name never fires.
+                if isinstance(hn, str) and hn != hn.lower():
+                    raise SignatureError(
+                        f"{name}: requires header name {hn!r} must be lowercase")
             if kind == "netblock":
                 for n in spec.get("nets", []):
                     try:
@@ -118,6 +125,13 @@ def _validate_vendor(v: dict) -> None:
         raise SignatureError(f"{name}: unknown key(s) {sorted(unknown)} "
                              f"(allowed: {sorted(_ALLOWED_KEYS)})")
     for hk, hv in (v.get("headers") or {}).items():
+        # The HTTP parser lowercases every header name, and the engine looks a
+        # rule's key up verbatim — an uppercase key would load cleanly then match
+        # nothing (the trap-#13 "ships but never fires" class, for header names).
+        if hk != hk.lower():
+            raise SignatureError(
+                f"{name}: header key {hk!r} must be lowercase (parser lowercases "
+                f"all header names, so an uppercase key never matches)")
         # None = presence; a string = regex
         if hv is not None:
             _validate_regex(f"{name}.headers.{hk}", hv)

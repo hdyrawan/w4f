@@ -118,6 +118,25 @@ class TestSignatureValidation:
         with pytest.raises(SignatureError, match="bad regex"):
             load_signatures(pkg.name)
 
+    def test_uppercase_header_key_rejected(self, tmp_path, monkeypatch):
+        # The parser lowercases every header name, so an uppercase rule key would
+        # load cleanly and then match nothing (trap-#13 class for header names).
+        from w4f.signatures import SignatureError, load_signatures
+        import pytest
+        pkg = _make_pkg(tmp_path, monkeypatch)
+        _write_mod(pkg, "up", 'VENDOR = {"name": "up", "headers": {"X-Cache": r"hit"}}')
+        with pytest.raises(SignatureError, match="must be lowercase"):
+            load_signatures(pkg.name)
+
+    def test_uppercase_requires_header_name_rejected(self, tmp_path, monkeypatch):
+        from w4f.signatures import SignatureError, load_signatures
+        import pytest
+        pkg = _make_pkg(tmp_path, monkeypatch)
+        _write_mod(pkg, "upr", 'VENDOR = {"name": "upr", "headers": {"server": r"x"}, '
+                   '"requires": [{"kind": "header", "name": "X-Up", "re": "v"}]}')
+        with pytest.raises(SignatureError, match="must be lowercase"):
+            load_signatures(pkg.name)
+
     def test_missing_name_rejected(self, tmp_path, monkeypatch):
         from w4f.signatures import SignatureError, load_signatures
         import pytest
