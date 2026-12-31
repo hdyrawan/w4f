@@ -26,6 +26,11 @@ sweep wants anyway: an **expired** or soon-expiring certificate, **weak crypto**
 host. Every answer carries its evidence; its behaviour is checked against a
 [reproducible benchmark](scripts/benchmark.py) in CI.
 
+And it is built to run unattended: a [one-line GitHub Action](#continuous-integration)
+scans a fleet, writes SARIF for code scanning, and fails the build on a finding
+(an exposed origin, an expiring certificate) — so the exposure check runs on
+every push, not just when someone remembers to.
+
 ```console
 $ w4f --target-file hosts.txt
 HOST                  EDGE        CONF     BASIS                TLS     CERT               HTTP NOTES
