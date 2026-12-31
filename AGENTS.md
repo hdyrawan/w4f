@@ -410,7 +410,7 @@ new output paths going through these.
     target can return many long records — so a pattern that backtracks
     catastrophically hangs the scan, the exact threat w4f faces. Seven CNAME/PTR
     rules carried `(?:^|[\s.])(?:[a-z0-9-]+\.)*SUFFIX(?:\s|$)`; a crafted
-    `a.a.a.…` input drove akamai's to ~500ms (×158 vendors ×N records = a hang).
+    `a.a.a.…` input drove akamai's to ~500ms (× the ~160-vendor table × N records = a hang).
     The prefix group is ALSO pure dead weight for `re.search`: the `(?:^|[\s.])`
     left-anchor already matches the dot right before SUFFIX, so `foo.bar.SUFFIX`
     matches without it (verified: 0 match-set changes across a 9.6k-hostname
