@@ -5,7 +5,7 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
-## [Unreleased]
+## [0.28.0] — 2026-12-31
 
 ### Fixed
 - `--target-json`: a `null` or non-string `subdomain`/`host`/`name` value in a
@@ -21,7 +21,7 @@ publish — see AGENTS.md).
   the whole run; it is now rejected cleanly. Valid ports, a bare trailing colon,
   and IPv6 literals are unaffected.
 
-### Added (tooling/docs, unreleased)
+### Added (tooling/docs)
 - `scripts/validate.py`: an offline attribution cross-check for a w4f `--json`
   scan — buckets edge attributions into strong-backed / WEAK-ONLY (spoofable
   evidence only) / CONFLICT (strong evidence names another vendor), and
