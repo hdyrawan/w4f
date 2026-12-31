@@ -263,12 +263,14 @@ class TestNewSignatures:
         assert "cloudflare-waf" in self._names(
             cookies=["cf-waf-token=abc; Path=/"])
 
-    def test_akamai_bot_manager_e3d_cookie(self):
-        # ak_bmsc with an E3D tag inside the value = Bot Manager active
-        assert "akamai" in self._names(cookies=[
-            "ak_bmsc=0xABC~1AA;~_q=1;~e=2; E3D=15F0CD8D9A5C~_p=1"])
-        # plain ak_bmsc without E3D still matches akamai via the first rule
+    def test_akamai_ak_bmsc_cookie(self):
+        # the ak_bmsc Bot Manager cookie attributes the host to akamai,
+        # whatever the opaque value or trailing attributes
         assert "akamai" in self._names(cookies=["ak_bmsc=0xABC~1AA;~_q=1"])
+        assert "akamai" in self._names(
+            cookies=["ak_bmsc=F8ABCD~000~YAAQ; Path=/; Domain=.example.com"])
+        # a different Bot Manager cookie (_abck) also attributes to akamai
+        assert "akamai" in self._names(cookies=["_abck=ABC~-1~abc; path=/"])
 
     def test_vercel(self):
         assert "vercel" in self._names(

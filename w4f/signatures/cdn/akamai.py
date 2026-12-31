@@ -9,13 +9,18 @@ VENDOR = {'name': 'akamai',
              'akamai-grn': None,
              'x-grn': None,
              'akamai-request-bc': None},
+ # ak_bmsc / bm_sz / _abck are Akamai Bot Manager cookies; akaalb_ is the
+ # application load balancer; akavpau_/aka~ are delivery cookies. (A former
+ # '^ak_bmsc=...E3D=' rule was removed: it only matched a synthetic cookie
+ # shape -- real ak_bmsc is one opaque value whose ';' starts attributes, not
+ # an 'E3D=' sub-field -- and even if it fired it added nothing over '^ak_bmsc='
+ # which already attributes the cookie to akamai. A subsumed rule is cruft.)
  'cookies': ['^ak_bmsc=',
              '^bm_sz=',
              '^akavpau_',
              '^_abck=',
              '^aka~',
-             '^akaalb_',
-             '^ak_bmsc=[^;]*;\\s*.*\\bE3D='],
+             '^akaalb_'],
  'cert': 'akamai',
  # edgekey.net (Enhanced TLS / Secure CDN) and akamaiedge.net (Standard TLS)
  # are Akamai's two most common delivery CNAMEs and were both MISSING:
