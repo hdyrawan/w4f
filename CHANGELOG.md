@@ -16,6 +16,19 @@ publish — see AGENTS.md).
 - `docs/accuracy.md`: what the benchmark does and doesn't claim, and how to
   reproduce the field-accuracy check on your own authorised data.
 
+## [0.19.0] — 2026-12-31
+
+### Fixed
+- **Azure Application Gateway now detected by its affinity cookie.** The
+  `azure-appgw` signature keyed only on the `microsoft-azure-application-gateway`
+  Server header, which App Gateway rarely emits (it forwards the backend's
+  Server string). It now also matches its product-specific session-affinity
+  cookie `ApplicationGatewayAffinity`/`…CORS`. A live sweep found 20 hosts
+  carrying the cookie and detected on none; adding it resolves 16 (8
+  UNKNOWN→ATTRIBUTED, 8 where the real App Gateway WAF edge now surfaces above
+  the iis/nginx/apache backend origin), 0 regressions — an App Gateway behind a
+  real CDN (Front Door, Akamai) still attributes the CDN as the edge.
+
 ## [0.18.0] — 2026-12-31
 
 ### Fixed
