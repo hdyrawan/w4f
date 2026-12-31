@@ -131,9 +131,13 @@ POSITIVE = [
     ("kakao", C("example.kgns3.com")),
     ("aliyun", C("www.example.com.w.cdngslb.com")),
     ("aliyun", H("ali-swift-global-savetime", "1798645684")),
+    ("jd-cloud", H("x-jdcloud-requestid", "ab1176ed-ddbe-4194")),
+    ("jd-cloud", H("server", "Jdcloud-FE")),
+    ("jd-cloud", C("www.example.com.jcloudlb.com")),
 ]
 
 NEGATIVE = [
+    ("jd-cloud", H("x-notjdcloud-id", "1")),
     ("cdn77", H("server", "my-cdn77-proxy")),
     ("cdn77", IP("79.127.236.10")),
     ("cachefly", H("server", "CFS-Gateway")),

@@ -5,6 +5,16 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [Unreleased]
+
+### Fixed
+- **JD Cloud (`jd-cloud`) attribution.** A live sweep found `www.jdcloud.com`
+  reported UNKNOWN: the rule keyed only on the `jcloud-cdn.com` / `qianxun.com`
+  CNAMEs and missed JD Cloud's load-balancer CNAME (`jcloudlb.com`), its
+  `Server: Jdcloud-FE` front end, and `x-jdcloud-requestid` — a service-generated
+  response header a caller cannot forge. Added all three (JD Cloud is a
+  customer-facing public cloud, so it clears the customer-evidence bar).
+
 ## [0.33.0] — 2026-12-31
 
 ### Fixed
