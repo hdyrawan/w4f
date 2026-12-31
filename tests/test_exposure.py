@@ -102,6 +102,34 @@ def test_noncovering_cert_does_not_mask_origin_exposure():
     assert EXP.assess(mk(True, []))["exposure"] != EXP.ORIGIN_EXPOSED
 
 
+def test_ipv6_host_on_ipv4_only_vendor_reports_family_gap_not_absence():
+    # An IPv6-only host attributed to a vendor that publishes only IPv4 ranges
+    # must NOT be told the vendor "has no published ranges" (false — it has IPv4
+    # ones, just not this family). The verdict stays EDGE_UNVERIFIED; only the
+    # reason text must be accurate.
+    from w4f.vendors import VENDORS, vendor_nets
+    v4only = next((v for v, m in VENDORS.items()
+                   if m.get("nets") and all(n.version == 4 for n in vendor_nets(v))), None)
+    assert v4only, "expected at least one vendor publishing only IPv4 ranges"
+    # helper distinguishes a family gap (IPv6 host) from genuine range absence
+    assert EXP._range_family_gap({"ips": ["2001:db8::1"]}, v4only) == "IPv6"
+    assert EXP._range_family_gap({"ips": ["203.0.113.9"]}, v4only) is None
+    assert EXP._range_family_gap({"ips": ["203.0.113.9"]}, "this-vendor-has-no-ranges") is None
+    # and the accurate text flows through assess() for a real IPv6-only host
+    # behind akamai (which publishes IPv4-only ranges in the table)
+    if all(n.version == 4 for n in vendor_nets("akamai")):
+        r = {"host": "www.example.com", "hostport": "www.example.com:443", "port": 443,
+             "ips": ["2001:db8::1"], "cname": ["example.com.edgekey.net"], "ptr": [],
+             "tls": {"tls_version": "TLSv1.3", "mtls": False, "cert": {},
+                     "http": {"status": "HTTP/1.1 200 OK", "headers": {}, "set-cookie-list": []}}}
+        r["verdict"] = fingerprint(r)
+        r["attribution"] = attribute(r)
+        assert r["attribution"].get("vendor") == "akamai"
+        out = EXP.assess(r)
+        assert out["exposure"] == EXP.EDGE_UNVERIFIED
+        assert "no published ranges" not in out["reason"] and "IPv6" in out["reason"]
+
+
 def test_errored_host_with_verify_block_page_stays_protected():
     # A silent WAF (AWS-WAF behind CloudFront) answers --verify with its block
     # page even if the passive GET also errored. The block demonstrably filtered

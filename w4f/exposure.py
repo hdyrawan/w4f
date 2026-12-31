@@ -187,6 +187,25 @@ def _ip_in_edge_range(result: dict, vendor: str) -> bool | None:
     return any(ip in n for n in nets for ip in ips if ip.version == n.version)
 
 
+def _range_family_gap(result: dict, vendor: str) -> str | None:
+    """When membership is undecided (`_ip_in_edge_range` → None) distinguish the
+    two reasons: the vendor publishes ranges but NONE in the host's address
+    family (return the host's family label, e.g. "IPv6"), versus the vendor
+    publishing no ranges at all (return None). Lets the reason text say
+    "publishes no IPv6 ranges" instead of the false "has no published ranges"."""
+    from w4f.vendors import VENDORS, vendor_nets
+    if not (VENDORS.get(vendor) or {}).get("nets"):
+        return None
+    ips = _ips(result)
+    nets = vendor_nets(vendor)
+    if not ips or not nets:
+        return None
+    fams = {ip.version for ip in ips}
+    if fams & {n.version for n in nets}:
+        return None
+    return "IPv6" if 6 in fams else "IPv4"
+
+
 def _ptr_is_origin(ptrs) -> bool:
     """True when any PTR carries a known raw-hosting suffix (per-label match)."""
     for p in ptrs or []:
@@ -410,7 +429,12 @@ def assess(result: dict) -> dict:
 
     out["exposure"] = EDGE_UNVERIFIED
     if inrange is None:
-        out["reason"] = f"{vendor} has no published ranges to confirm the IP is the edge"
+        _fam = _range_family_gap(result, vendor)
+        if _fam:
+            out["reason"] = (f"{vendor} publishes no {_fam} ranges, so this {_fam}-only "
+                             f"address cannot be confirmed as its edge")
+        else:
+            out["reason"] = f"{vendor} has no published ranges to confirm the IP is the edge"
     else:
         out["reason"] = f"IP is outside {vendor}'s known ranges, but the claim is not clearly spoofable"
     return out
