@@ -623,41 +623,62 @@ def tls_probe(host: str, port: int, path: str, timeout: float, do_http: bool) ->
 
 _H2_SETTINGS = {1: "HEADER_TABLE_SIZE", 2: "ENABLE_PUSH", 3: "MAX_CONCURRENT_STREAMS",
                 4: "INITIAL_WINDOW_SIZE", 5: "MAX_FRAME_SIZE", 6: "MAX_HEADER_LIST_SIZE"}
+_H2_FRAMES = {0: "DATA", 1: "HEADERS", 2: "PRIORITY", 3: "RST_STREAM", 4: "SETTINGS",
+              5: "PUSH_PROMISE", 6: "PING", 7: "GOAWAY", 8: "WINDOW_UPDATE", 9: "CONTINUATION"}
+_H2_MAX_FRAMES = 32  # a preface is a few frames; bound a hostile frame chain
 
 
 def parse_http2_settings(data: bytes) -> dict | None:
-    """Parse a server's HTTP/2 connection preface and return its first SETTINGS
-    frame as ``{"settings": {name: value}, "fingerprint": "k=v;..."}``.
+    """Parse a server's HTTP/2 connection preface into a passive fingerprint.
 
-    Passive: a server sends a SETTINGS frame unprompted as the first frame of the
-    connection (RFC 7540 3.5), so this reads only what the server volunteers — no
-    request, no client preface. Returns None for an empty/short/malformed buffer
-    or a SETTINGS ACK (no parameters). An unknown setting id is kept under its
-    number so a vendor-specific parameter is still observed.
+    A server sends its preface — a SETTINGS frame, usually with a connection-level
+    WINDOW_UPDATE — unprompted as the first frames of the connection (RFC 7540
+    3.5), so this reads only what the server volunteers: no request, no client
+    preface. Returns ``{"settings": {name: value}, "window_update": int (if any),
+    "frame_order": [name, ...], "fingerprint": "<settings>|<window_update>|<frames>"}``
+    — the three parts an Akamai-style server h2 fingerprint keys on (SETTINGS in
+    the server's order, the window increment, and the frame-type sequence), which
+    discriminate between edges better than the SETTINGS values alone. Returns None
+    for an empty/short/malformed buffer or a SETTINGS ACK (no parameters). An
+    unknown setting id is kept under its number so a vendor-specific parameter is
+    still observed.
     """
     if not data or len(data) < 9:
         return None
     off, n = 0, len(data)
     settings: dict = {}
-    found = False
-    while off + 9 <= n:
+    settings_raw: list = []       # (id, value) in the server's order
+    frame_order: list = []        # frame type ids in order
+    window_update = None
+    while off + 9 <= n and len(frame_order) < _H2_MAX_FRAMES:
         length = int.from_bytes(data[off:off + 3], "big")
         ftype = data[off + 3]
         stream = int.from_bytes(data[off + 5:off + 9], "big") & 0x7fffffff
         body = off + 9
         if body + length > n:
-            break  # truncated frame — only the leading SETTINGS is needed
-        if ftype == 0x4 and stream == 0 and length > 0 and length % 6 == 0:
+            break  # truncated frame — stop at the clean boundary
+        frame_order.append(ftype)
+        if ftype == 0x4 and stream == 0 and length > 0 and length % 6 == 0 and not settings_raw:
             for i in range(body, body + length, 6):
                 sid = int.from_bytes(data[i:i + 2], "big")
-                settings[_H2_SETTINGS.get(sid, str(sid))] = int.from_bytes(data[i + 2:i + 6], "big")
-            found = True
-            break
+                val = int.from_bytes(data[i + 2:i + 6], "big")
+                settings[_H2_SETTINGS.get(sid, str(sid))] = val
+                settings_raw.append((sid, val))
+        elif ftype == 0x8 and stream == 0 and length == 4 and window_update is None:
+            window_update = int.from_bytes(data[body:body + 4], "big") & 0x7fffffff
         off = body + length
-    if not found:
+    if not settings_raw:
         return None
-    return {"settings": settings,
-            "fingerprint": ";".join(f"{k}={v}" for k, v in settings.items())}
+    settings_fp = ",".join(f"{sid}:{val}" for sid, val in settings_raw)
+    frames_fp = "-".join(str(t) for t in frame_order)
+    out: dict = {
+        "settings": settings,
+        "frame_order": [_H2_FRAMES.get(t, str(t)) for t in frame_order],
+        "fingerprint": f"{settings_fp}|{window_update if window_update is not None else ''}|{frames_fp}",
+    }
+    if window_update is not None:
+        out["window_update"] = window_update
+    return out
 
 
 def _capture_h2_settings(ts: ssl.SSLSocket, out: dict) -> None:

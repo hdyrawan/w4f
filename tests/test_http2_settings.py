@@ -34,12 +34,42 @@ class TestParser:
         assert r["settings"] == {"HEADER_TABLE_SIZE": 65536, "MAX_CONCURRENT_STREAMS": 100,
                                  "INITIAL_WINDOW_SIZE": 1048576, "MAX_FRAME_SIZE": 16384,
                                  "MAX_HEADER_LIST_SIZE": 65536}
-        assert r["fingerprint"].startswith("HEADER_TABLE_SIZE=65536;")
+        # the fingerprint is the Akamai-style <settings>|<window_update>|<frames>
+        assert r["fingerprint"] == "1:65536,3:100,4:1048576,5:16384,6:65536|983041|4-8"
+        assert r["window_update"] == 983041
+        assert r["frame_order"] == ["SETTINGS", "WINDOW_UPDATE"]
+
+    def test_settings_order_preserved_in_fingerprint(self):
+        # the server's SETTINGS order is itself a discriminator — keep it, don't sort
+        r = parse_http2_settings(_frame(0x4, 0, 0, _setting(3, 128) + _setting(1, 4096)))
+        assert r["fingerprint"].split("|")[0] == "3:128,1:4096"
+
+    def test_no_window_update(self):
+        # SETTINGS only (no WINDOW_UPDATE): window_update absent, fingerprint has empty middle
+        r = parse_http2_settings(_frame(0x4, 0, 0, _setting(3, 100)))
+        assert "window_update" not in r
+        assert r["fingerprint"] == "3:100||4"
+        assert r["frame_order"] == ["SETTINGS"]
+
+    def test_frame_order_captures_priority_frames(self):
+        # Akamai-distinctive: PRIORITY frames in the preface are part of the signal
+        pre = (_frame(0x4, 0, 0, _setting(3, 100)) + _frame(0x2, 0, 1, b"\x00\x00\x00\x00\x10")
+               + _frame(0x8, 0, 0, (100).to_bytes(4, "big")))
+        r = parse_http2_settings(pre)
+        assert r["frame_order"] == ["SETTINGS", "PRIORITY", "WINDOW_UPDATE"]
+        assert r["fingerprint"].endswith("|100|4-2-8")
+
+    def test_frame_chain_is_bounded(self):
+        # a hostile long frame chain must not produce an unbounded frame_order list
+        pre = _frame(0x4, 0, 0, _setting(3, 1)) + _frame(0x2, 0, 1, b"") * 5000
+        r = parse_http2_settings(pre)
+        assert len(r["frame_order"]) <= 32
 
     def test_unknown_setting_id_kept_by_number(self):
-        # a vendor-specific/experimental setting (e.g. 0x8 GRPC-ish) stays observed
+        # a vendor-specific/experimental setting stays observed under its number
         r = parse_http2_settings(_frame(0x4, 0, 0, _setting(99, 7)))
         assert r["settings"] == {"99": 7}
+        assert r["fingerprint"].split("|")[0] == "99:7"
 
     def test_empty_and_short(self):
         assert parse_http2_settings(b"") is None

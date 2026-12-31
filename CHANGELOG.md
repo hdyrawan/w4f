@@ -5,6 +5,19 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [Unreleased]
+
+### Changed
+- **Richer passive HTTP/2 fingerprint (`result.tls.http2`).** The h2 preface
+  observation added in 0.32.0 now also records `frame_order` (the frame-type
+  sequence the server sends) and `window_update` (the connection-level WINDOW_UPDATE
+  increment), and the `fingerprint` string becomes the Akamai-style
+  `<settings>|<window_update>|<frames>` in the server's own order — all three parts
+  a server h2 fingerprint keys on, which discriminate between edges far better than
+  the SETTINGS values alone. Still a passive observation (read-only, no extra
+  request), still not used for attribution. Parser-only change (the capture is
+  unchanged); re-fuzzed over 200k+ inputs with the frame walk bounded to 32 frames.
+
 ## [0.32.0] — 2026-12-31
 
 ### Added
