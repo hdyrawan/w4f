@@ -11,6 +11,7 @@ matters; everything else is context.
 from __future__ import annotations
 
 from w4f import origincheck as OC
+from w4f.exposure import filter_is_all_we_know
 
 # Change severities, worst first. A regression is a host that lost protection.
 REGRESSION = "regression"   # protection got weaker — the alert worth paging on
@@ -31,6 +32,14 @@ _EXPOSURE_RANK = {"PROTECTED": 0, "EDGE_UNVERIFIED": 1, "UNKNOWN": 2,
 # "less protected", so they are reported as a change, never a page-worthy
 # regression — matching the exposure engine's "never a false accusation" rule.
 _EXPOSED_STATES = frozenset({"DIRECT", "ORIGIN_EXPOSED"})
+
+
+def _only_filter(r: dict) -> bool:
+    """Does nothing but an unnamed --verify filter keep this host from DIRECT?"""
+    try:
+        return _exposure(r) == "EDGE_UNVERIFIED" and filter_is_all_we_know(r)
+    except Exception:           # a damaged baseline must not stop the comparison
+        return False
 
 
 def _att(r: dict) -> dict:
@@ -113,14 +122,18 @@ def _host_changes(old: dict, new: dict) -> list[dict]:
     # demonstrably-less-protected state on a host we could actually scan; a host
     # that became unreachable (new error) is a change carried by the error field.
     o_exp, n_exp = _exposure(old), _exposure(new)
-    if o_exp != n_exp:
-        o_rank, n_rank = _EXPOSURE_RANK.get(o_exp, 2), _EXPOSURE_RANK.get(n_exp, 2)
+    # With only an unnamed filter left, the host has no known edge, as on DIRECT. So
+    # --verify must not turn the loss of one into a mere change.
+    edgeless = _only_filter(new)
+    if o_exp != n_exp or (edgeless and not _only_filter(old)):
+        o_rank = _EXPOSURE_RANK.get(o_exp, 2)
+        n_rank = _EXPOSURE_RANK["DIRECT"] if edgeless else _EXPOSURE_RANK.get(n_exp, 2)
         # A host that errored and showed no edge has no earlier state to fall from.
         # Answering again is not a regression, unless the answer is a finding.
         unseen = (old.get("error") and o_exp == "UNKNOWN"
                   and not _att(old).get("candidates")
                   and (not o_vendor or _att(old).get("role") == "origin"))
-        worse = (n_exp in _EXPOSED_STATES and n_rank > o_rank and not new.get("error")
+        worse = ((n_exp in _EXPOSED_STATES or edgeless) and n_rank > o_rank and not new.get("error")
                  and (not unseen or n_exp == "ORIGIN_EXPOSED"))
         # Direction is orthogonal to page-worthiness, and defined SYMMETRICALLY by
         # the demonstrable end state — not by rank alone. "regressed" is the paging
@@ -137,7 +150,8 @@ def _host_changes(old: dict, new: dict) -> list[dict]:
         direction = ("regressed" if worse else
                      "improved" if better else "lateral")
         out.append({"field": "exposure", "severity": REGRESSION if worse else CHANGE,
-                    "old": o_exp, "new": n_exp, "direction": direction})
+                    "old": o_exp, "new": n_exp + (" (unnamed filter only)" if edgeless else ""),
+                    "direction": direction})
 
     # A host that newly became inconsistent, or newly leaked an origin candidate.
     o_inc = bool(_exp_dict(old).get("inconsistent"))

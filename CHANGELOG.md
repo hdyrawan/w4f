@@ -5,6 +5,27 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.40.0] — 2027-01-01
+
+`--verify` now reports a WAF that it cannot name.
+
+### Added
+- **`--verify` reports a filter it cannot name.** ModSecurity with the OWASP Core Rule Set
+  refuses the `--verify` request with the web server's ordinary 403 page, and w4f used to
+  say nothing. If the request gets 403, 406 or 501 and an ordinary request for `/` is
+  accepted, the result now has `request_filter`, and `DIRECT` becomes `EDGE_UNVERIFIED`.
+  It names no product and does not say how well the filter works.
+- SARIF rule `w4f/request-filter` and metric `w4f_request_filter`.
+- A container lab, `scripts/waf_lab/`, checks `--verify` against the OWASP Core Rule Set
+  on nginx and Apache, and against BunkerWeb, on every pull request.
+
+### Changed
+- `--csv` has a new last column, `request_filter`. It is empty unless `--verify` found an
+  unnamed filter.
+
+With `--baseline`, use `--verify` in both runs or in neither. A filter that is no longer
+seen counts as a regression.
+
 ## [0.39.0] — 2027-01-01
 
 Fewer false alarms on ordinary sites, and a way for testers to identify themselves.

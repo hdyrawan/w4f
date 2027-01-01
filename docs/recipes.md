@@ -197,7 +197,7 @@ With the [GitHub Action](../README.md#continuous-integration) the steps are:
         run: |
           umask 077
           printf '%s\n' "$W4F_ORIGINS" > "$RUNNER_TEMP/origins.txt"
-      - uses: hdyrawan/w4f@v0.39.0
+      - uses: hdyrawan/w4f@v0.40.0
         with:
           target: www.example.com
           fail-on: origin-unlocked,origin-confirmed
@@ -246,7 +246,7 @@ prints them in the log.
         run: |
           umask 077
           printf '%s\n' "$W4F_HEADER" > "$RUNNER_TEMP/header.txt"
-      - uses: hdyrawan/w4f@v0.39.0
+      - uses: hdyrawan/w4f@v0.40.0
         with:
           target-file: scope.txt
           args: --header @${{ runner.temp }}/header.txt
@@ -299,6 +299,20 @@ applies to a block page the host hands back on an ordinary request
 (`confirmed_by: block-page (passive)`). A block page from a *different* vendor
 than the detected edge is treated as a conflict, never as confirmation, so a
 genuine origin exposure is never masked.
+
+Some filters refuse the request without saying who they are. ModSecurity with the OWASP
+Core Rule Set answers with the web server's ordinary 403 page. If a normal request for
+`/` was accepted, w4f then reports that something probably filters requests, and `DIRECT` becomes
+`EDGE_UNVERIFIED`:
+
+```bash
+w4f --target-file scope.txt --verify --quiet --json out.json
+jq -r '.[] | select(.request_filter) | [.hostport, .request_filter.probe] | @tsv' out.json
+```
+
+This shows that a filter is there, not that it works, and it may be the application
+itself. Leave `--path` at `/`: with another path there is nothing to compare. The
+[reference](output.md#what---verify-can-say) lists what counts and what stays silent.
 
 ## Collect the full evidence for one host
 

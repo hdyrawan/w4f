@@ -1,0 +1,24 @@
+# --verify against real web application firewalls in containers. Separate from the
+# pytest jobs in ci.yml, which need no Docker.
+name: WAF lab
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lab:
+    name: OWASP CRS, BunkerWeb
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run the lab
+        run: python3 scripts/waf_lab/lab.py run

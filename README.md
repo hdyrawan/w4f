@@ -306,7 +306,7 @@ w4f is built to run unattended. The GitHub Action wraps a scan, writes SARIF for
 code scanning, and gates the job on findings:
 
 ```yaml
-- uses: hdyrawan/w4f@v0.39.0          # or @main
+- uses: hdyrawan/w4f@v0.40.0          # or @main
   id: w4f
   with:
     target: |
@@ -340,7 +340,8 @@ protected goes exposed.
 Some WAFs, including FortiWeb, F5 ASM and AWS WAF, can look like an ordinary
 server until they block something. `--verify` sends one more request, with a
 `<script>` tag and `' OR '1'='1` in the query string, and checks the reply for a
-known block page.
+known block page. If the request is refused without naming a product, while an ordinary
+one is accepted, w4f reports that [something probably filters requests][verify], but not what.
 
 That request is meant to look like an attack. It will probably be logged and may
 trigger alerts or get your address blocked, so only use `--verify` on systems you
@@ -388,6 +389,7 @@ The tests run offline against a local TLS server.
 
 [output]: https://github.com/hdyrawan/w4f/blob/main/docs/output.md
 [header]: https://github.com/hdyrawan/w4f/blob/main/docs/output.md#request-headers---header
+[verify]: https://github.com/hdyrawan/w4f/blob/main/docs/output.md#what---verify-can-say
 [origin-check]: https://github.com/hdyrawan/w4f/blob/main/docs/output.md#origin-check---check-origin
 [recipes]: https://github.com/hdyrawan/w4f/blob/main/docs/recipes.md
 [coverage]: https://github.com/hdyrawan/w4f/blob/main/docs/coverage.md

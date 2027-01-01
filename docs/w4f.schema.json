@@ -24,6 +24,17 @@
           "type": "array",
           "items": { "type": "string" }
         },
+        "request_filter": {
+          "description": "Present only with --verify, when the attack-shaped request was refused (403, 406 or 501) without a page that names a product, and an ordinary request for / was accepted. Something probably filters requests: in front of the host, on it, or the application itself.",
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["source", "ordinary", "probe"],
+          "properties": {
+            "source": { "type": "string", "enum": ["verify"] },
+            "ordinary": { "description": "Status line, or 'redirect' when / answered with one.", "type": "string" },
+            "probe": { "type": "string" }
+          }
+        },
         "cert_health": {
           "description": "Present only when a certificate was read; absent otherwise.",
           "type": "string",

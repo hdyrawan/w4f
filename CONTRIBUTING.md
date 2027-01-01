@@ -37,6 +37,12 @@ created:
 python3 scripts/origin_lab/lab.py run
 ```
 
+The same goes for `--verify` and real WAFs:
+
+```bash
+python3 scripts/waf_lab/lab.py run
+```
+
 The [signature guide](docs/vendor-signatures.md) explains the schema, the
 confidence weights, and the detection methodology in full.
 

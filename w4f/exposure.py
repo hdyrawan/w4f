@@ -411,6 +411,25 @@ def _redirect_reason(vendor: str, elsewhere: str) -> str:
             f"shows that {vendor} is in front of this host's own address")
 
 
+def filter_codes(result: dict) -> tuple[str, str] | None:
+    """(ordinary, probe) codes of a ``request_filter`` finding, such as ("200", "403")
+    or ("redirect", "403"). Codes only: the rest of a status line is remote text."""
+    found = result.get("request_filter")
+    if not isinstance(found, dict):
+        return None
+    codes = tuple(_re.sub(r"^HTTP/[0-9.]+ +([0-9]{3})(?: .*)?$", r"\1", str(found.get(k) or ""))
+                  for k in ("ordinary", "probe"))
+    return codes if all(_re.fullmatch(r"[0-9]{3}|redirect", c) for c in codes) else None
+
+
+def filter_is_all_we_know(result: dict) -> bool:
+    """True when an unnamed filter is the only reason this host is not DIRECT. Such a
+    host has no known edge: there is nothing to look for a way around, and losing an
+    edge it had, or lacking the one its siblings have, matters as much as on DIRECT."""
+    return bool(filter_codes(result)) and assess(
+        {**result, "request_filter": None})["exposure"] == DIRECT
+
+
 def assess(result: dict) -> dict:
     """Single-host exposure assessment (no peer context)."""
     att = result.get("attribution") or ATT.attribute(result)
@@ -490,6 +509,16 @@ def assess(result: dict) -> dict:
             out["exposure"] = EDGE_UNVERIFIED
             out["reason"] = ("only weak evidence for an edge (" + ", ".join(weak)
                              + "), too close to separate")
+            return out
+        codes = filter_codes(result)
+        if codes:
+            # Protection was seen but not placed: it may be in front of the host, on
+            # it, or the application. So not PROTECTED, and "directly" is unproven.
+            out["exposure"] = EDGE_UNVERIFIED
+            out["edge"] = None
+            out["reason"] = (f"something probably filters requests ({codes[0]} for an ordinary "
+                             f"one, {codes[1]} for the --verify one), but what it is, and whether "
+                             "it is in front of this host, is not known")
             return out
         out["exposure"] = DIRECT
         out["reason"] = "no CDN/WAF edge recognised; traffic reaches the host directly"
@@ -743,9 +772,11 @@ def annotate(results: list[dict]) -> None:
         groups.setdefault(registrable_domain(r.get("host", "")), []).append(r)
     for domain, members in groups.items():
         states = {m["exposure"]["exposure"] for m in members}
-        if PROTECTED in states and (states & {ORIGIN_EXPOSED, DIRECT}):
+        if PROTECTED in states:
             for m in members:
-                if m["exposure"]["exposure"] in (ORIGIN_EXPOSED, DIRECT):
+                if (m["exposure"]["exposure"] in (ORIGIN_EXPOSED, DIRECT)
+                        or (m["exposure"]["exposure"] == EDGE_UNVERIFIED
+                            and filter_is_all_we_know(m))):
                     m["exposure"]["inconsistent"] = True
                     prot = [p["host"] for p in members
                             if p["exposure"]["exposure"] == PROTECTED][:3]
@@ -874,7 +905,8 @@ def find_origin_candidates(results: list[dict], resolve, *, max_workers: int = 8
         if r.get("interception"):
             continue
         # no edge recognised, so nothing to find a way around
-        if (r.get("exposure") or assess(r)).get("exposure") == DIRECT:
+        if ((r.get("exposure") or assess(r)).get("exposure") == DIRECT
+                or filter_is_all_we_know(r)):
             continue
         for name in resolvable_siblings(r):
             wanted.setdefault(name, []).append(r)

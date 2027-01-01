@@ -204,6 +204,15 @@ origin was declared. Its evidence is recorded as `direct-check`, never feeds
 attribution, and a refusal is reported as "from this vantage", never as
 proof that the origin is locked.
 
+**An unnamed refusal is not an attribution.** When `--verify` is refused with 403,
+406 or 501, no page names a product and the ordinary request for `/` was accepted,
+the result gets `request_filter`. Keep it out of `block` and out of attribution, and
+never name a vendor from it: a stock 403 page looks the same whoever sent it. One
+comparison can't tell a WAF from an application, so silence is the default; do not
+widen the statuses without evidence. It only lifts `DIRECT` to `EDGE_UNVERIFIED`, and
+such a host has no known edge (`filter_is_all_we_know()`). Run
+`scripts/waf_lab/lab.py run` after changing any of this.
+
 **Provenance is a first-class field.** Every block result carries
 `source: "passive"` (a refusal page the edge handed us) or
 `source: "verify"` (a page our probe provoked). Consumers must never

@@ -107,6 +107,19 @@ on a live site:
 - **Not covered:** an origin behind a network allowlist or a firewall that drops
   packets, IPv6 and public DNS.
 
+## How `--verify` is tested
+
+Every pull request also scans real WAFs in containers
+([`scripts/waf_lab/`](../scripts/waf_lab/)), without and with `--verify`: the OWASP Core
+Rule Set with ModSecurity on nginx and on Apache, BunkerWeb, and a server without a WAF.
+
+- **Without `--verify` all four look alike.** None shows a sign of a WAF.
+- **With it**, both Core Rule Set servers are reported as an unnamed filter, BunkerWeb by
+  name, and the server without a WAF as before.
+- **Not covered:** other products, other rule settings, WAFs that answer with another
+  status, and applications that refuse such a request themselves. BunkerWeb runs from its
+  main image without its scheduler, and with a higher rate limit than its default.
+
 ## Known limits (read these before trusting a number)
 
 - **Shared infrastructure is genuinely ambiguous.** A host on a cloud range
@@ -115,7 +128,9 @@ on a live site:
 - **Silent WAFs need `--verify`.** Some WAFs (AWS WAF behind CloudFront is the
   canonical case) answer normal traffic with 200 and are invisible to the
   passive scan. Absence of a passive WAF signal is **not** "no WAF" — it is
-  "not observed passively". Use `--verify` where appropriate.
+  "not observed passively". Use `--verify` where appropriate. It too can stay silent
+  in front of a WAF, and [a refusal it provokes](output.md#what---verify-can-say) suggests
+  that a filter exists, not that it is effective.
 - **A scanner-side TLS-inspection middlebox can impersonate the edge.** w4f
   flags this (`interception`) rather than attributing the middlebox's cert to
   the target, but a cross-check from a second network vantage is the real
