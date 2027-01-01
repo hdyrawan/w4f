@@ -47,5 +47,17 @@ You can expect an acknowledgement within a few days. There is no bounty.
     secret, rather than on the command line; use `--quiet` in CI; and don't commit
     the file or publish the reports. A SARIF upload to code scanning carries the
     addresses too.
+- `--header` identifies you on authorised tests. Its value may be a secret:
+  - **Use `--header @FILE` for a secret.** A value on the command line is visible to
+    other users in the process list.
+  - **It goes to the target**, even if its certificate is not valid. After a redirect
+    it goes only to the `www.` form and to subdomains, and only if their certificate
+    is valid. With `--check-origin` it goes to every address checked. An outdated
+    address may belong to someone else, who would then receive it.
+  - **w4f hides it in the output when a server repeats it**, also in the usual
+    encodings. It misses a value under 3 characters, or one the server has changed.
+    Check the output before sharing it.
+  - **Never use the secret that your origin trusts.** A closed origin would answer
+    and look open.
 - Output can contain internal addresses, certificate details, and
   attacker-controlled strings. Review it before sharing.

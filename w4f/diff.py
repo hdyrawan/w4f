@@ -115,7 +115,13 @@ def _host_changes(old: dict, new: dict) -> list[dict]:
     o_exp, n_exp = _exposure(old), _exposure(new)
     if o_exp != n_exp:
         o_rank, n_rank = _EXPOSURE_RANK.get(o_exp, 2), _EXPOSURE_RANK.get(n_exp, 2)
-        worse = (n_exp in _EXPOSED_STATES and n_rank > o_rank and not new.get("error"))
+        # A host that errored and showed no edge has no earlier state to fall from.
+        # Answering again is not a regression, unless the answer is a finding.
+        unseen = (old.get("error") and o_exp == "UNKNOWN"
+                  and not _att(old).get("candidates")
+                  and (not o_vendor or _att(old).get("role") == "origin"))
+        worse = (n_exp in _EXPOSED_STATES and n_rank > o_rank and not new.get("error")
+                 and (not unseen or n_exp == "ORIGIN_EXPOSED"))
         # Direction is orthogonal to page-worthiness, and defined SYMMETRICALLY by
         # the demonstrable end state — not by rank alone. "regressed" is the paging
         # regression: a move to a demonstrably-EXPOSED state (DIRECT/ORIGIN_EXPOSED).

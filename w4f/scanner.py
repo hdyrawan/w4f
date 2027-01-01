@@ -12,6 +12,7 @@ import ssl
 import time
 from datetime import datetime, timezone
 
+from w4f import request_headers as RH
 from w4f.attribution import attribute
 from w4f.exposure import (assess as _exposure_assess, cert_health as _cert_health,
                           cert_weak_crypto as _cert_weak_crypto)
@@ -709,8 +710,10 @@ def _unverified_ctx() -> ssl.SSLContext:
     return ctx
 
 
-def tls_probe(host: str, port: int, path: str, timeout: float, do_http: bool) -> dict:
+def tls_probe(host: str, port: int, path: str, timeout: float, do_http: bool,
+              headers: RH.RequestHeaders | None = None) -> dict:
     """One SNI TLS handshake + optional GET (http/1.1 ALPN). Never raises."""
+    extra = {"headers": headers} if headers else {}
     out: dict = {"port": port, "mtls": False, "http": None, "tls_error": None}
     ctx = ssl.create_default_context()
     verified = False
@@ -739,7 +742,7 @@ def tls_probe(host: str, port: int, path: str, timeout: float, do_http: bool) ->
             # AFTER the handshake connection is closed (single-threaded
             # servers block on the first socket otherwise).
             if do_http:
-                http = http_get(host, port, path, timeout)
+                http = http_get(host, port, path, timeout, **extra)
                 out["http"] = http
                 if not out.get("mtls") and http.get("status", "").startswith("ERROR"):
                     # TLS 1.3 mTLS: server asks for the client cert AFTER the
@@ -783,7 +786,7 @@ def tls_probe(host: str, port: int, path: str, timeout: float, do_http: bool) ->
                 # socket while we open a second one, and the second then
                 # times out. Never hold one connection across another.
                 if do_http:
-                    http = http_get(host, port, path, timeout)
+                    http = http_get(host, port, path, timeout, **extra)
                     out["http"] = http
                     if "certificate required" in http.get("status", "").lower():
                         out["mtls"] = True
@@ -1013,7 +1016,7 @@ def _should_retry_unverified(status: str) -> bool:
 
 
 def http_get(host: str, port: int, path: str, timeout: float,
-             max_redirects: int = 5) -> dict:
+             max_redirects: int = 5, headers: RH.RequestHeaders | None = None) -> dict:
     """One HTTP/1.1 GET, following redirects (apex -> www -> ...).
 
     Many hosts 301 from the bare domain to www and only the *final*
@@ -1021,12 +1024,18 @@ def http_get(host: str, port: int, path: str, timeout: float,
     www.example-registrar.com, ...). Probing the apex alone would fingerprint the
     redirector, not the edge. Follows up to max_redirects hops; the final
     response is returned with the redirect chain recorded.
+
+    ``headers`` go to the scanned host, and to a host a redirect leads to only if
+    it may have them and its certificate verifies. The response comes back as it
+    was received: what a server echoes is removed when the result is stored.
     """
-    def _req(h: str, p: int, pth: str) -> str:
+    def _req(h: str, p: int, pth: str, verified: bool) -> str:
+        mine = headers if headers and (_same_host(h, host) or (
+            verified and RH.may_receive(host, h))) else None
         return (
             f"GET {pth} HTTP/1.1\r\n"
             f"Host: {host_header(h, p)}\r\n"
-            f"User-Agent: {UA}\r\n"
+            f"{RH.request_lines(mine, UA)}"
             "Accept: */*\r\n"
             "Connection: close\r\n\r\n"
         )
@@ -1053,7 +1062,7 @@ def http_get(host: str, port: int, path: str, timeout: float,
             with ctx.wrap_socket(sock, server_hostname=h) as ts:
                 sock = None  # ownership moved to ts; the with closes it
                 ts.settimeout(timeout)
-                ts.sendall(_req(h, p, pth).encode())
+                ts.sendall(_req(h, p, pth, verify).encode())
                 data = b""
                 while b"\r\n\r\n" not in data and len(data) < 65536:
                     chunk = ts.recv(4096)
@@ -1116,6 +1125,7 @@ def http_get(host: str, port: int, path: str, timeout: float,
         loc = (result.get("headers") or {}).get("location", "")
         if loc and result["status"].startswith(("HTTP/1.1 3", "HTTP/1.0 3", "HTTP/2 3")):
             redirects.append(loc)
+            echoed = headers is not None and headers.found_in(loc, wire_host(host))
             if loc.startswith("https://"):
                 from urllib.parse import urlparse
                 u = urlparse(loc)
@@ -1130,6 +1140,11 @@ def http_get(host: str, port: int, path: str, timeout: float,
                 except ValueError:
                     break
                 nxt = u.hostname or cur_host
+                # Following would hand the value over, in the request line or
+                # already in the DNS lookup.
+                if echoed and not _same_host(nxt, host):
+                    result["redirect_stopped"] = "its address contains a --header value"
+                    break
                 # A hostile target must not steer the scanner at internal
                 # services via a redirect: refuse a hop to a local/private
                 # address unless the original target was itself one.
@@ -1145,6 +1160,9 @@ def http_get(host: str, port: int, path: str, timeout: float,
                 if u.query:
                     cur_path += "?" + u.query
             elif loc.startswith("/"):
+                if echoed and not _same_host(cur_host, host):
+                    result["redirect_stopped"] = "its address contains a --header value"
+                    break
                 cur_path = loc
             else:
                 break  # unparseable location, keep what we have
@@ -1371,7 +1389,8 @@ def _html_title(body: bytes) -> str:
 
 def fetch_at(host: str, port: int, addr: str, addr_port: int, path: str = "/",
              timeout: float = 8.0, verify_first: bool = True,
-             allow_internal: bool = False) -> dict:
+             allow_internal: bool = False,
+             headers: RH.RequestHeaders | None = None) -> dict:
     """One GET for ``https://host:port``+``path``, sent to ``addr:addr_port``.
 
     SNI and Host are the target's own (see :func:`wire_host`); only the address differs from what DNS
@@ -1465,7 +1484,7 @@ def fetch_at(host: str, port: int, addr: str, addr_port: int, path: str = "/",
                 ts.settimeout(_time_left(deadline))
                 ts.sendall((f"GET {path} HTTP/1.1\r\n"
                             f"Host: {host_header(host, port)}\r\n"
-                            f"User-Agent: {UA}\r\n"
+                            f"{RH.request_lines(headers, UA)}"
                             "Accept: */*\r\n"
                             "Connection: close\r\n\r\n").encode())
             except OSError as e:
@@ -1555,8 +1574,11 @@ CONF_WEIGHTS = {
 CONF_CATEGORY_ORDER = ["netblock", "cert", "cname", "ptr", "headers", "http2", "cookies"]
 
 
-def fingerprint(result: dict) -> list[dict]:
+def fingerprint(result: dict, clean=None) -> list[dict]:
     """Ranked vendor matches with the signals that matched.
+
+    Matching reads the response as received. ``clean`` filters only the text quoted
+    as evidence, and does so before it is cut to 60 characters.
 
     The HTTP layer lives under result['tls']['http'] (probe_one stores the
     whole tls dict), NOT at the top level — reading result.get('http') was a
@@ -1565,6 +1587,7 @@ def fingerprint(result: dict) -> list[dict]:
     """
     from w4f.vendors import VENDORS, vendor_nets
 
+    show = clean or str
     http_layer = (result.get("tls") or {}).get("http") or result.get("http") or {}
     headers = dict(http_layer.get("headers") or {})
     # expose the HTTP status as a pseudo-header so rules can match on it
@@ -1647,8 +1670,9 @@ def fingerprint(result: dict) -> list[dict]:
                 for hk, hv in headers.items():
                     if hk.lower().startswith(prefix) and (
                             hre is None or re.search(hre, hv, re.I)):
-                        evidence.append(f"header {hk}: {hv[:60]}")
-                        items.append({"category": "headers", "detail": f"{hk}: {hv[:60]}"})
+                        detail = f"{show(hk)}: {show(hv)[:60]}"
+                        evidence.append(f"header {detail}")
+                        items.append({"category": "headers", "detail": detail})
                         cats.add("headers")
                         matched_hdr_names.add(hk.lower())
             else:
@@ -1656,15 +1680,17 @@ def fingerprint(result: dict) -> list[dict]:
                 if val is None:
                     continue
                 if hre is None or re.search(hre, val, re.I):
-                    evidence.append(f"header {hname}: {val[:60]}")
-                    items.append({"category": "headers", "detail": f"{hname}: {val[:60]}"})
+                    detail = f"{hname}: {show(val)[:60]}"
+                    evidence.append(f"header {detail}")
+                    items.append({"category": "headers", "detail": detail})
                     cats.add("headers")
                     matched_hdr_names.add(hname.lower())
         for cre in rules.get("cookies", []):
             for cval in set_cookies:
                 if re.search(cre, cval):
-                    evidence.append(f"cookie: {cval[:60]}")
-                    items.append({"category": "cookies", "detail": cval[:60]})
+                    detail = show(cval)[:60]
+                    evidence.append(f"cookie: {detail}")
+                    items.append({"category": "cookies", "detail": detail})
                     cats.add("cookies")
         cre = rules.get("cert")
         if cre and re.search(cre, cert_text):
@@ -2079,7 +2105,8 @@ def _block_rules() -> list[tuple[str, dict]]:
 _BLOCK_RULE_CACHE: list[tuple[str, dict]] | None = None
 
 
-def verify_block(host: str, port: int, timeout: float) -> dict | None:
+def verify_block(host: str, port: int, timeout: float,
+                 headers: RH.RequestHeaders | None = None) -> dict | None:
     """OPT-IN active probe: send one benign attack-shaped query and check
     for a WAF block page.
 
@@ -2095,7 +2122,7 @@ def verify_block(host: str, port: int, timeout: float) -> dict | None:
     req = (
         f"GET /?q=%3Cscript%3Everify%28%29%3B%3C%2Fscript%3E&z=1%27%20OR%20%271%27%3D%271 HTTP/1.1\r\n"
         f"Host: {host_header(host, port)}\r\n"
-        f"User-Agent: {UA}\r\n"
+        f"{RH.request_lines(headers, UA)}"
         "Accept: */*\r\n"
         "Connection: close\r\n\r\n"
     )
@@ -2134,7 +2161,8 @@ def verify_block(host: str, port: int, timeout: float) -> dict | None:
     )
 
 
-def ws_probe(host: str, port: int, path: str, timeout: float) -> dict:
+def ws_probe(host: str, port: int, path: str, timeout: float,
+             headers: RH.RequestHeaders | None = None) -> dict:
     """WebSocket upgrade probe: ask the server to switch protocols.
 
     A WAF/CDN often treats the Upgrade request differently from a plain
@@ -2148,7 +2176,7 @@ def ws_probe(host: str, port: int, path: str, timeout: float) -> dict:
     req = (
         f"GET {path} HTTP/1.1\r\n"
         f"Host: {host_header(host, port)}\r\n"
-        f"User-Agent: {UA}\r\n"
+        f"{RH.request_lines(headers, UA)}"
         "Upgrade: websocket\r\n"
         "Connection: Upgrade\r\n"
         f"Sec-WebSocket-Key: {key}\r\n"
@@ -2187,7 +2215,8 @@ def ws_probe(host: str, port: int, path: str, timeout: float) -> dict:
     return out
 
 
-def grpc_probe(host: str, port: int, timeout: float) -> dict:
+def grpc_probe(host: str, port: int, timeout: float,
+               headers: RH.RequestHeaders | None = None) -> dict:
     """gRPC health-check probe (best-effort, HTTP/1.1 framing).
 
     Real gRPC is HTTP/2, which this tool deliberately avoids (h2 frames
@@ -2203,7 +2232,7 @@ def grpc_probe(host: str, port: int, timeout: float) -> dict:
     req = (
         f"POST /grpc.health.v1.Health/Check HTTP/1.1\r\n"
         f"Host: {host_header(host, port)}\r\n"
-        f"User-Agent: {UA}\r\n"
+        f"{RH.request_lines(headers, UA)}"
         "Content-Type: application/grpc\r\n"
         "TE: trailers\r\n"
         f"Content-Length: {len(body)}\r\n"
@@ -2250,11 +2279,24 @@ def grpc_probe(host: str, port: int, timeout: float) -> dict:
     return out
 
 
+def _clean_block(blk: dict, clean) -> dict:
+    """A block match whose remote text is filtered. The vendor name is ours."""
+    return {**blk, "title": clean(blk["title"]), "status": clean(blk["status"], "status")}
+
+
 def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
               verify: bool = False, ws_path: str | None = None,
-              grpc: bool = False, dns_failures: bool = False) -> dict:
+              grpc: bool = False, dns_failures: bool = False, headers=None) -> dict:
     """Probe one host. ``dns_failures`` keeps ``resolved.family_errors``, which
-    only the origin check reads; the default result tree does not carry it."""
+    only the origin check reads; the default result tree does not carry it.
+
+    ``headers`` (a mapping or a list of pairs) are added to every HTTP request to
+    say who is testing. Unusable ones raise ValueError before anything is sent.
+    Everything is matched against the responses as received. Whatever goes into the
+    result is filtered on its way in, so no exception can leave an echoed value."""
+    headers = RH.from_python(headers)
+    extra = {"headers": headers} if headers else {}
+    clean = headers.clean if headers else (lambda value, key="": value)
     host, port = split_hostport(hostport)
     result: dict = {
         "host": host,
@@ -2284,8 +2326,19 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
             result["attribution"] = attribute(result)
             result["exposure"] = _exposure_assess(result)
             return result
-        tls = tls_probe(host, port, path, timeout, do_http)
-        result["tls"] = tls
+        tls = tls_probe(host, port, path, timeout, do_http, **extra)
+        if not headers:
+            result["tls"] = tls
+        else:
+            http = tls.get("http")
+            if http:
+                # final_host stays: no redirect with a value in it is followed
+                # elsewhere, and a value may well name the target itself
+                http = {k: v if k in ("final_host", "redirect_stopped") else clean(v, k) for k, v in http.items()
+                        if k not in ("title", "head_text", "body_text")}
+            result["tls"] = {**tls, "http": http}
+            if http or verify or ws_path or grpc:
+                result["request_headers"] = headers.names
         # HTTP-level failures (timeout, redirect loop, protocol errors)
         # surface as `status: ERROR: ...` inside the http layer. Promote
         # them to the per-host error contract so a failed GET is as visible
@@ -2293,7 +2346,7 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
         # finding (`mtls`), not an error.
         _http_status = (tls.get("http") or {}).get("status", "")
         if _http_status.startswith("ERROR") and "certificate required" not in _http_status.lower():
-            result["error"] = _http_status
+            result["error"] = clean(_http_status, "status")
             result["error_class"] = classify_error(_http_status)
         # A handshake that never ESTABLISHED (no tls_version) means the host
         # was never actually probed — connect refused, timed out, network
@@ -2351,7 +2404,8 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
                 result["cert_mismatch"] = {
                     "host": host, "presented_for": _cert_names(cert)[:8]}
         result["mtls"] = tls.get("mtls", False)
-        result["verdict"] = fingerprint(result)
+        result["verdict"] = (fingerprint({**result, "tls": tls}, clean) if headers
+                             else fingerprint(result))
         # The edge may have answered the NORMAL request with its own block
         # page (403 + a WAF page, e.g. reputation/geo blocking of the client
         # rather than of the request shape). That page names the vendor, so
@@ -2375,6 +2429,7 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
             passive_blk = match_block_page(title, head_text, body_text,
                                            http_layer.get("status", ""))
             if passive_blk:
+                passive_blk = _clean_block(passive_blk, clean)
                 passive_blk["confidence"] = 95
                 passive_blk["source"] = "passive"
                 if result.get("evidence_split"):
@@ -2398,8 +2453,9 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
             if _pw:
                 result["pin_caveat"] = _pw
         if verify:
-            blk = verify_block(host, port, timeout)
+            blk = verify_block(host, port, timeout, **extra)
             if blk:
+                blk = _clean_block(blk, clean)
                 # A block page is the edge's OWN WAF page — the strongest
                 # possible signal, so it carries high confidence (it comes
                 # from verify_block/match_block_page, not fingerprint()).
@@ -2414,11 +2470,11 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
                 else:
                     result["block"] = blk
         if ws_path:
-            result["ws"] = ws_probe(host, port, ws_path, timeout)
+            result["ws"] = clean(ws_probe(host, port, ws_path, timeout, **extra))
         if grpc:
-            result["grpc"] = grpc_probe(host, port, timeout)
+            result["grpc"] = clean(grpc_probe(host, port, timeout, **extra))
     except Exception as e:
-        result["error"] = f"probe failed: {e}"
+        result["error"] = f"probe failed: {clean(str(e))}"
         result["error_class"] = classify_error(str(e))
     # Interpretation layer, last: what the collected evidence adds up to
     # (state, primary candidate, alternatives). Additive — `verdict` keeps
@@ -2432,12 +2488,12 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
         result["attribution"] = attribute(result)
     except Exception as e:
         result["attribution"] = {}
-        result.setdefault("error", f"attribution failed: {e}")
+        result.setdefault("error", f"attribution failed: {clean(str(e))}")
         result.setdefault("error_class", "other")
     try:
         result["exposure"] = _exposure_assess(result)
     except Exception as e:
         result["exposure"] = {}
-        result.setdefault("error", f"exposure failed: {e}")
+        result.setdefault("error", f"exposure failed: {clean(str(e))}")
         result.setdefault("error_class", "other")
     return result

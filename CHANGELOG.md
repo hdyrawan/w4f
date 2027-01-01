@@ -5,6 +5,42 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.39.0] — 2027-01-01
+
+Fewer false alarms on ordinary sites, and a way for testers to identify themselves.
+
+### Added
+- **`--header "Name: value"`** adds a header to every HTTP request, for testing
+  programmes that require one. It is repeatable. `--header @FILE` reads headers from
+  a file, which keeps a secret out of the process list and CI logs. In Python, pass
+  `headers` to `fingerprint_host()`.
+  - Well-known headers that would change the measurement or claim another source are
+    refused.
+  - After a redirect, only the `www.` form and subdomains of the scanned host receive
+    it, and only with a valid certificate.
+  - If a server repeats a value, it is hidden in the output when w4f recognises it.
+    Hiding it changes no verdict. A redirect to another host whose address contains a
+    value is not followed, and the result says so. Results list the names, in `request_headers`.
+
+### Changed
+- **A CDN that handled the request is no longer called bypassed.** A host on cloud
+  hosting whose response carried a CDN's own request headers or cookies, such as
+  `cf-ray`, read `ORIGIN_EXPOSED`. Those headers show the request went through the
+  CDN, usually behind a cloud load balancer. It now reads `EDGE_UNVERIFIED`. A fixed
+  label such as `server: cloudflare` on such an address still reads `ORIGIN_EXPOSED`.
+- **`--origins` reports fewer, better leads.** It skips hosts where no edge was
+  recognised, and siblings that only share the scanned host's own address, unless that
+  address sits beside one of the edge's.
+
+### Fixed
+- **`--baseline` no longer alerts when a host merely answers again.** A host that timed
+  out last time without showing an edge, and now reads `DIRECT`, was counted as a
+  regression (exit 3). It can still count if a sibling is protected.
+- The monitoring recipe keeps the last good record of a host that errored. Before, one
+  timeout could erase the fact that the host had been protected.
+
+Found by scanning popular public sites twice and checking every alert.
+
 ## [0.38.1] — 2027-01-01
 
 Fixes false `ORIGIN_EXPOSED` results for hosts that redirect to another host.

@@ -132,6 +132,39 @@ def test_args_passthrough_is_injection_safe(tmp_path):
 
 
 @pytest.mark.skipif(not shutil.which("bash"), reason="needs bash")
+def test_a_header_belongs_in_a_file_not_in_args(tmp_path):
+    """`args` is split on spaces, quotes or not, and printed in the job log. So a
+    header given there is broken and public; --header @FILE is neither."""
+    from w4f import cli
+    fake = tmp_path / "w4f"
+    fake.write_text("#!/usr/bin/env bash\nprintf 'ARG[%s]\\n' \"$@\"\n")
+    fake.chmod(0o755)
+    (tmp_path / "headers").write_text("X-Tester: hunter2 hunter3\n")
+
+    def scan(args):
+        env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "HOME": str(tmp_path),
+               "GITHUB_OUTPUT": str(tmp_path / "out"), "GITHUB_STEP_SUMMARY": str(tmp_path / "sum"),
+               "W4F_TARGET": "a.example.com", "W4F_TARGET_JSON": "", "W4F_TARGET_FILE": "",
+               "W4F_FAIL_ON": "", "W4F_SARIF": "w4f.sarif", "W4F_JSON": "", "W4F_ARGS": args,
+               "W4F_SOFT_FAIL": "false"}
+        out = subprocess.run(["bash", "-c", _scan_body(_load())], env=env, capture_output=True,
+                             text=True).stdout
+        return out, [x[4:-1] for x in out.splitlines() if x.startswith("ARG[")]
+
+    log, argv = scan("--header 'X-Tester: hunter2 hunter3'")
+    assert argv[-4:] == ["--header", "'X-Tester:", "hunter2", "hunter3'"]
+    assert "hunter2" in log
+    with pytest.raises(SystemExit) as e:
+        cli.main(argv)
+    assert e.value.code == 2
+
+    log, argv = scan(f"--header @{tmp_path}/headers --quiet")
+    assert argv[-3:] == ["--header", f"@{tmp_path}/headers", "--quiet"]
+    assert "hunter" not in log
+    assert cli.build_parser().parse_args(argv).header == [f"@{tmp_path}/headers"]
+
+
+@pytest.mark.skipif(not shutil.which("bash"), reason="needs bash")
 def test_install_step_is_injection_safe(tmp_path):
     # version/extras feed the pip spec; a $(...) in either must be an inert pip
     # argument, not a command. Use a fake pipx that echoes its args and a stub

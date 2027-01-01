@@ -11,11 +11,11 @@ target" rule while answering the question a security engineer actually has:
 
 The states are deliberately conservative — the same calibration ethos as
 attribution. A verdict of "exposed" is only raised when the evidence is
-specific (the edge claim rests on a spoofable header AND the address is
+specific (the edge claim rests on a settable label AND the address is
 demonstrably a raw origin). Everything weaker is reported as UNVERIFIED,
 never as a false accusation.
 
-Known limitation: a hosting platform whose identity is only an HTTP header
+Known limitation: a hosting platform whose identity is only a settable label
 (e.g. a site on a PaaS that runs on a public cloud) can read as ORIGIN_EXPOSED
 when its address resolves into that cloud — treat such a result as a lead to
 confirm, like any other.
@@ -388,6 +388,24 @@ def _carrier_edge(result: dict, att: dict) -> str | None:
     return None
 
 
+# Headers that hold a product name, not something about this request.
+_LABEL_HEADERS = frozenset({"server", "x-powered-by", "powered-by", "x-cdn", "x-generator"})
+
+
+def _handled_by(result: dict, vendor: str) -> bool:
+    """True when the response carries a header or cookie that the vendor, or its own
+    WAF product, adds while handling a request. Fixed labels do not count: an origin
+    can send those itself."""
+    from w4f.vendors import VENDORS
+    names = {vendor} | {v for v, rules in VENDORS.items()
+                        if vendor in (rules.get("product_of") or [])}
+    return any(e.startswith("cookie:")
+               or (e.startswith("header ")
+                   and e[len("header "):].partition(":")[0].lower() not in _LABEL_HEADERS)
+               for m in result.get("verdict") or [] if m.get("vendor") in names
+               for e in map(str, m.get("evidence") or []))
+
+
 def _redirect_reason(vendor: str, elsewhere: str) -> str:
     return (f"{vendor} was seen only at {elsewhere}, where this host redirects; nothing "
             f"shows that {vendor} is in front of this host's own address")
@@ -460,7 +478,7 @@ def assess(result: dict) -> dict:
                 out["reason"] = _redirect_reason(claimed, elsewhere)
             elif _looks_like_origin(result):
                 out["exposure"] = ORIGIN_EXPOSED
-                out["reason"] = (f"{claimed} is claimed only by a spoofable header, but the "
+                out["reason"] = (f"{claimed} is claimed only by a label any server can send, but the "
                                  f"address is a raw origin — the edge may be bypassable")
             else:
                 out["exposure"] = EDGE_UNVERIFIED
@@ -572,11 +590,21 @@ def assess(result: dict) -> dict:
         out["exposure"] = EDGE_UNVERIFIED
         out["reason"] = _redirect_reason(vendor, elsewhere)
         return out
-    if inrange is False and not hard and _looks_like_origin(result):
+    # A CDN's own per-request headers or cookies mean the request went THROUGH it.
+    # Going around it would not show them. So the address passes requests on to the
+    # CDN (a load balancer or proxy in front of it), which is no bypass. A fixed
+    # label such as `server:` shows no such thing.
+    exposed = inrange is False and not hard and _looks_like_origin(result)
+    if exposed and _handled_by(result, vendor):
+        out["exposure"] = EDGE_UNVERIFIED
+        out["reason"] = (f"{vendor} handled this request, but the address is not known to be "
+                         f"{vendor}'s; something else may be in front of it")
+        return out
+    if exposed:
         out["exposure"] = ORIGIN_EXPOSED
         why = ("the presented certificate does not cover this host"
                if result.get("cert_mismatch") and "cert" in (att.get("basis") or [])
-               else f"{vendor} is claimed only by a spoofable header/cookie")
+               else f"{vendor} is claimed only by a label any server can send")
         out["reason"] = (f"{why}, but the address is a raw origin — the edge may be bypassable")
         return out
 
@@ -845,6 +873,9 @@ def find_origin_candidates(results: list[dict], resolve, *, max_workers: int = 8
         # its SANs are not the target's siblings
         if r.get("interception"):
             continue
+        # no edge recognised, so nothing to find a way around
+        if (r.get("exposure") or assess(r)).get("exposure") == DIRECT:
+            continue
         for name in resolvable_siblings(r):
             wanted.setdefault(name, []).append(r)
     if not wanted:
@@ -867,6 +898,12 @@ def find_origin_candidates(results: list[dict], resolve, *, max_workers: int = 8
             continue
         for r in wanted[name]:
             exp = r.setdefault("exposure", assess(r))
+            own = {str(ip) for ip in _ips(r)}
+            # The address already scanned, not a hidden one. Beside an address of the
+            # edge it is still a way around it.
+            beside = any(_ip_in_any_edge_range(ip) for ip in _ips(r))
+            if not beside and all(ip in own for ip in cand["ips"]):
+                continue
             exp.setdefault("origin_candidates", [])
             if cand not in exp["origin_candidates"]:
                 exp["origin_candidates"].append(cand)
