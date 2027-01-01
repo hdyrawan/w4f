@@ -462,6 +462,9 @@ def _full_block(r: dict) -> str:
     if blk:
         how = ("block page returned to the NORMAL request"
                if blk.get("source") == "passive" else "provoked by --verify")
+        if blk.get("host"):
+            from w4f.scanner import sanitize_text
+            how += f", by {sanitize_text(blk['host'])}, where this host redirects"
         # the page can name the product variant even when the vendor's own
         # signature cannot (Imperva cloud vs on-prem)
         dep = f" ({blk['deployment']})" if blk.get("deployment") else ""
@@ -1298,7 +1301,10 @@ def _md_block(r: dict) -> str:
         lines.append("- **Verdict**: no CDN/WAF signature matched (unknown edge)")
     blk = r.get("block")
     if blk:
-        lines.append(f"- **Block probe** (--verify): **{_md(blk['vendor'])}** — "
+        how = "--verify" if blk.get("source") != "passive" else "normal request"
+        if blk.get("host"):
+            how += f", from {_md(blk['host'])}"
+        lines.append(f"- **Block page** ({how}): **{_md(blk['vendor'])}** — "
                      f"{_md(blk['title'])} ({_md(blk.get('status',''))}) "
                      f"[{blk.get('confidence', 95)}% conf]")
     return "\n".join(lines)
@@ -1538,9 +1544,10 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
             rule_id = "w4f/probe-error"
             message = f"{host}: {err}"
         elif blk.get("vendor"):
-            _rule("w4f/block", "block-page", "WAF block page from --verify", "warning")
+            _rule("w4f/block", "block-page", "WAF block page", "warning")
             rule_id = "w4f/block"
-            message = (f"{host}: WAF block page ({blk['vendor']}) — "
+            sender = f"{host}, redirected to {blk['host']}" if blk.get("host") else host
+            message = (f"{sender}: WAF block page ({blk['vendor']}) — "
                        f"{blk.get('title', '')} ({blk.get('status', '')})")
         elif r.get("mtls"):
             _rule("w4f/mtls", "mutual-tls", "server demands a client certificate", "warning")

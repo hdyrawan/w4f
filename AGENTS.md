@@ -455,6 +455,15 @@ new output paths going through these.
     numeric-only, so the matcher's bare `re.search` (no `re.I`) is correct and NOT
     a trap-#13 case bug — but if the capture format ever gains letters, revisit.
 
+16. **After a redirect, HTTP evidence belongs to another host.** `http_get` follows
+    apex -> www, but the address, certificate and PTR are the apex's. Exposure once
+    ignored `evidence_split`: in a live sweep EVERY `ORIGIN_EXPOSED` verdict was an
+    apex on cloud hosting that redirected to a CDN-fronted `www`. A block page from
+    the redirect target could also yield a false PROTECTED. Any rule that compares
+    HTTP evidence with an address must check `_http_from_elsewhere()` first, and
+    `_split_related` must not let a redirect target's `server` header name the edge.
+    `--verify` follows no redirects, so its page does belong to the scanned host.
+
 ## Verification
 
 ```bash

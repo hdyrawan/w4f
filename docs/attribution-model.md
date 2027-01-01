@@ -42,7 +42,10 @@ fact on its own line instead of a run-on string.
 > DNS / certificate / netblock evidence still describes the *original* host
 > while headers describe the final one. The result then carries
 > `evidence_split: {dns_tls_host, http_host}` and the console flags it, so a
-> verdict that blends two hosts is never read as one.
+> verdict that blends two hosts is never read as one. Exposure goes further:
+> headers, cookies and a passive block page from the final host never make the
+> original host `ORIGIN_EXPOSED` or `PROTECTED`. Scan the final host itself to
+> judge its edge.
 
 ## 3. Attribution — what it adds up to
 

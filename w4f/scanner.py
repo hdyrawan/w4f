@@ -96,6 +96,17 @@ def wire_host(host: str) -> str:
         return h
 
 
+def _same_host(a: str, b: str) -> bool:
+    """Two spellings of one host: letter case, trailing dot, IDNA, IPv6 text."""
+    def key(h: str):
+        h = wire_host(h.strip("[]").lower()).lower()
+        try:
+            return ipaddress.ip_address(h)
+        except ValueError:
+            return h
+    return key(a) == key(b)
+
+
 _INTERNAL_REDIRECT = "redirect to internal address refused"
 
 
@@ -2303,7 +2314,7 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
         # evidence was collected for the ORIGINAL host. When they differ the
         # verdict mixes two hosts; say so rather than let it read as one.
         _final = ((tls.get("http") or {}).get("final_host") or "").lower()
-        if _final and _final != host.lower():
+        if _final and not _same_host(_final, host):
             result["evidence_split"] = {"dns_tls_host": host, "http_host": _final}
         # ALPN observation: the TLS handshake advertises h2+http/1.1 but the
         # GET is sent over a separate http/1.1-only connection (h2 frames
@@ -2366,6 +2377,8 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
             if passive_blk:
                 passive_blk["confidence"] = 95
                 passive_blk["source"] = "passive"
+                if result.get("evidence_split"):
+                    passive_blk["host"] = result["evidence_split"]["http_host"]
                 # An interception page is NOT the target's WAF — keep it out
                 # of `block` so --csv/--sarif never report it as a finding
                 # about the host.

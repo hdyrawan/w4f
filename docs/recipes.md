@@ -197,7 +197,7 @@ With the [GitHub Action](../README.md#continuous-integration) the steps are:
         run: |
           umask 077
           printf '%s\n' "$W4F_ORIGINS" > "$RUNNER_TEMP/origins.txt"
-      - uses: hdyrawan/w4f@v0.38.0
+      - uses: hdyrawan/w4f@v0.38.1
         with:
           target: www.example.com
           fail-on: origin-unlocked,origin-confirmed

@@ -282,13 +282,38 @@ def _vendor_corresponds(block_vendor: str | None, edge_vendor: str | None) -> bo
     return edge_vendor in _products(block_vendor) or block_vendor in _products(edge_vendor)
 
 
+def only_http(candidate: dict) -> bool:
+    """True when nothing but headers and cookies names this vendor."""
+    return set(candidate.get("basis") or []) <= {"headers", "cookies"}
+
+
+def _http_from_elsewhere(result: dict) -> str | None:
+    """The host that really sent the headers, cookies and passive block page, when
+    a redirect led to another one. They describe that host's edge; nothing in them
+    was sent by the address of the host being assessed."""
+    split = result.get("evidence_split")
+    return (split.get("http_host") or None) if isinstance(split, dict) else None
+
+
+def _own_block(result: dict) -> dict | None:
+    """The block page that speaks for THIS host: not a middlebox's, and not a
+    passive one sent by the host a redirect led to. --verify follows no redirect,
+    so the page it provokes is always the scanned host's own."""
+    blk = result.get("block")
+    if not isinstance(blk, dict) or blk.get("interception"):
+        return None
+    if blk.get("source") != "verify" and _http_from_elsewhere(result):
+        return None
+    return blk
+
+
 def _block_confirms_edge(result: dict, att: dict) -> bool:
     """A non-interception block page whose vendor corresponds to the attributed
     edge is decisive proof the edge is inline: the edge returned its OWN refusal
     page (passive, or provoked by --verify), so the traffic demonstrably passed
     through it. Interception pages are already kept out of ``result['block']``."""
-    blk = result.get("block")
-    if not isinstance(blk, dict) or blk.get("interception"):
+    blk = _own_block(result)
+    if blk is None:
         return False
     return _vendor_corresponds(blk.get("vendor"), att.get("vendor"))
 
@@ -363,6 +388,11 @@ def _carrier_edge(result: dict, att: dict) -> str | None:
     return None
 
 
+def _redirect_reason(vendor: str, elsewhere: str) -> str:
+    return (f"{vendor} was seen only at {elsewhere}, where this host redirects; nothing "
+            f"shows that {vendor} is in front of this host's own address")
+
+
 def assess(result: dict) -> dict:
     """Single-host exposure assessment (no peer context)."""
     att = result.get("attribution") or ATT.attribute(result)
@@ -381,8 +411,9 @@ def assess(result: dict) -> dict:
     # with the verdict below. It carries its own provenance (passive vs verify).
     # Computed BEFORE the error gate: a --verify block page that demonstrably
     # filtered our probe still proves a WAF even if the passive GET also errored.
-    blk = result.get("block") if isinstance(result.get("block"), dict) else None
-    block_vendor = blk.get("vendor") if blk and not blk.get("interception") else None
+    blk = _own_block(result)
+    block_vendor = blk.get("vendor") if blk else None
+    elsewhere = _http_from_elsewhere(result)
     block_src = (blk.get("source") if blk else None) or "unknown"
 
     # A host that errored (DNS/TLS/HTTP failure, refused connection, timeout)
@@ -424,7 +455,10 @@ def assess(result: dict) -> dict:
         # vendor". That is not "no edge", so it must never read as DIRECT.
         claimed = att.get("header_mismatch")
         if claimed:
-            if _looks_like_origin(result):
+            if elsewhere:
+                out["exposure"] = EDGE_UNVERIFIED
+                out["reason"] = _redirect_reason(claimed, elsewhere)
+            elif _looks_like_origin(result):
                 out["exposure"] = ORIGIN_EXPOSED
                 out["reason"] = (f"{claimed} is claimed only by a spoofable header, but the "
                                  f"address is a raw origin — the edge may be bypassable")
@@ -525,6 +559,19 @@ def assess(result: dict) -> dict:
     if result.get("cert_mismatch"):
         basis.discard("cert")
     hard = bool(ATT.HARD_CATEGORIES & basis)
+    # Every sign of the edge came from the host the redirect led to, so there is
+    # no claim about this address to call spoofed. An apex that only redirects to
+    # a protected www is the usual case.
+    if elsewhere and only_http(att):
+        if block_vendor:            # provoked here by --verify: this host's own WAF
+            out["exposure"] = PROTECTED
+            out["edge"] = block_vendor
+            out["reason"] = f"{block_vendor} returned its own block page for this host"
+            out["confirmed_by"] = f"block-page ({block_src})"
+            return out
+        out["exposure"] = EDGE_UNVERIFIED
+        out["reason"] = _redirect_reason(vendor, elsewhere)
+        return out
     if inrange is False and not hard and _looks_like_origin(result):
         out["exposure"] = ORIGIN_EXPOSED
         why = ("the presented certificate does not cover this host"

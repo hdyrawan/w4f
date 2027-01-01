@@ -76,7 +76,7 @@ These keys appear only when they apply, so read them with `.get()` in Python:
 | Key | Present when |
 |---|---|
 | `error_class` | the host had an error |
-| `block` | a block page was recognised. `source` is `passive`, or `verify` if `--verify` provoked it |
+| `block` | a block page was recognised. `source` is `passive`, or `verify` if `--verify` provoked it. `host` is set when a redirect led to the host that sent it |
 | `interception` | a TLS inspection device on the scanner's network answered |
 | `pin_caveat` | the certificate was not issued by a public CA, so the SPKI pin may be a gateway's rather than the host's |
 | `evidence_split` | a redirect led to another host, so the DNS and HTTP evidence describe different hosts |
@@ -208,7 +208,7 @@ anything extra unless [`--check-origin`](#origin-check---check-origin) is set.
 
 | State | Meaning |
 |---|---|
-| `PROTECTED` | a resolved IP is inside the detected edge's published range, **or** the edge returned its own block page (passive, or provoked by `--verify`) — a `confirmed_by` field records which |
+| `PROTECTED` | a resolved IP is inside the detected edge's published range, **or** the edge returned its own block page (passive and not from a redirect to another host, or provoked by `--verify`) — a `confirmed_by` field records which |
 | `ORIGIN_EXPOSED` | the edge is claimed only by a spoofable header/cookie **and** the address is a raw origin — the CDN/WAF may be bypassable. With `--check-origin`, also a host whose site was fetched around its edge (`confirmed_by` is `direct-check`) |
 | `EDGE_UNVERIFIED` | there is evidence of an edge, but the IP can't be confirmed as the edge's (the vendor publishes no ranges, the header contradicts them, or the evidence is too weak to pick a vendor) — an honest unknown, not an accusation |
 | `DIRECT` | no edge was recognised; the host is reached directly |
@@ -414,6 +414,7 @@ are testing, and the origin then reads `serves-site`.
 
 `serves-site` changes `PROTECTED` or `EDGE_UNVERIFIED` to `ORIGIN_EXPOSED`. A
 `DIRECT` or `UNKNOWN` host keeps its state, since it has no known edge to bypass.
+So does a host whose only sign of an edge came from the site it redirects to.
 No other result changes the exposure, and a failed check never sets `error`.
 
 ### In the other outputs

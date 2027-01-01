@@ -5,12 +5,30 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
-## [Unreleased]
+## [0.38.1] — 2027-01-01
+
+Fixes false `ORIGIN_EXPOSED` results for hosts that redirect to another host.
 
 ### Added
 - A container lab, `scripts/origin_lab/`, checks `--check-origin` against real
   nginx, Apache, Caddy and HAProxy servers on every pull request.
 - The origin recipe in `docs/recipes.md` shows the GitHub Action route.
+
+### Fixed
+- **A redirect to another host no longer decides this host's result.** When
+  `example.com` redirected to a `www` behind a CDN, w4f held the CDN's headers from
+  `www` against the address of `example.com`. Found by a passive scan of public sites.
+  - The host could read `ORIGIN_EXPOSED`. It now reads `EDGE_UNVERIFIED`.
+  - A block page from `www` could make it `PROTECTED`. It no longer counts, unless
+    `--verify` provoked it on the host itself. `block.host` names the host that sent it.
+  - A host on Cloudflare addresses that redirected to a site on Vercel was named
+    `vercel`. It is now `cloudflare`. A Netlify apex on AWS Global Accelerator that
+    redirects elsewhere is now named after the accelerator, with `netlify` as related.
+  - `--check-origin` could report such a host as bypassing an edge it does not have.
+- Markdown reports called every block page a `--verify` result, passive ones included.
+
+The first `--baseline` run after upgrading can report these corrections as changes,
+or as a regression where a false `PROTECTED` is withdrawn.
 
 ## [0.38.0] — 2027-01-01
 

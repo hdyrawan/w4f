@@ -108,22 +108,24 @@ def role_of(match: dict) -> str:
     return "origin" if dep == "origin" else "edge"
 
 
-def _speaks_for_itself(match: dict) -> bool:
+def _speaks_for_itself(match: dict, redirected: bool = False) -> bool:
     """True when the evidence says this vendor answered, not just took part.
 
     DNS, address and certificate evidence qualifies, and so does the `server`
     header, which the outermost server normally sets. Other headers are passed
     along by whatever sits in front, so they only show the vendor is somewhere
-    behind it.
+    behind it. After a redirect to another host (``redirected``) even ``server``
+    is that host's, so it does not show who answered at this one.
     """
     if HARD_CATEGORIES & set(match.get("categories") or []):
         return True
-    return any(i.get("category") == "headers"
+    return not redirected and any(i.get("category") == "headers"
                and i.get("detail", "").lower().startswith("server:")
                for i in match.get("evidence_items") or [])
 
 
-def _split_related(edges: list[dict], by_vendor: dict) -> tuple[list, list, dict]:
+def _split_related(edges: list[dict], by_vendor: dict,
+                   redirected: bool = False) -> tuple[list, list, dict]:
     """Separate rival edges from matches that describe the same edge twice.
 
     Returns (rivals, related, support). An add-on yields to its parent
@@ -143,8 +145,15 @@ def _split_related(edges: list[dict], by_vendor: dict) -> tuple[list, list, dict
     carried = [(c, declared(c, "runs_on") & (names - hidden))
                for c in edges if c["vendor"] not in hidden]
     carried = [(c, nets) for c, nets in carried if nets]
+
+    def outranked(nets: set[str]) -> bool:
+        # After a redirect the platform's `server` header is another host's. It yields
+        # to a carrier this host's own evidence names, not to one seen over there too.
+        return redirected and any(
+            HARD_CATEGORIES & set(by_vendor.get(n, {}).get("categories") or []) for n in nets)
+
     own = [(c, nets) for c, nets in carried
-           if _speaks_for_itself(by_vendor.get(c["vendor"], {}))]
+           if _speaks_for_itself(by_vendor.get(c["vendor"], {}), outranked(nets))]
     for cand, nets in carried:
         carrier = max(c["score"] for c in edges if c["vendor"] in nets)
         sharing = [c["score"] for c, other in own if nets & other]
@@ -327,7 +336,8 @@ def attribute(result: dict) -> dict:
     addon_cands = sorted((c for c in candidates if c.get("addon")),
                          key=lambda c: -c["score"])
     by_vendor = {m.get("vendor", ""): m for m in verdict}
-    edges, related, support = _split_related(all_edges, by_vendor)
+    edges, related, support = _split_related(all_edges, by_vendor,
+                                             bool(result.get("evidence_split")))
     if edges:
         related = related + addon_cands            # add-ons of the real edge
     elif addon_cands:
