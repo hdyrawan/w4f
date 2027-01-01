@@ -33,7 +33,7 @@ from typing import NamedTuple
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from labkit import (NGINX_IMAGE, RUNNER_IMAGE, Lab, LabError, Server,  # noqa: E402,F401
+from labkit import (LIBRARY, NGINX_IMAGE, RUNNER_IMAGE, Lab, LabError, Server,  # noqa: E402,F401
                     guarded, log, page, report)
 
 SITE = "www.shop.test"
@@ -41,13 +41,13 @@ SITE = "www.shop.test"
 # In start order: the edge looks its origin up when it starts.
 SERVERS = {
     "nginx": Server(NGINX_IMAGE, "nginx.conf", "/etc/nginx/nginx.conf", "origin-nginx"),
-    "httpd": Server("httpd:2.4.72@sha256:"
+    "httpd": Server(LIBRARY + "httpd:2.4.72@sha256:"
                     "1d8c9f08f254f0c26dd44956602919754ee47cc82290f6ab57ea8b89ee9490fc",
                     "httpd.conf", "/usr/local/apache2/conf/httpd.conf"),
-    "caddy": Server("caddy:2.11.9@sha256:"
+    "caddy": Server(LIBRARY + "caddy:2.11.9@sha256:"
                     "ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7",
                     "Caddyfile", "/etc/caddy/Caddyfile"),
-    "haproxy": Server("haproxy:3.4.11@sha256:"
+    "haproxy": Server(LIBRARY + "haproxy:3.4.11@sha256:"
                       "6dc3d03965d4288ff2633b36459c9f2cc45cf4cebe6bced46cf21d9ea02311ba",
                       "haproxy.cfg", "/usr/local/etc/haproxy/haproxy.cfg"),
     "edge": Server(NGINX_IMAGE, "edge.conf", "/etc/nginx/nginx.conf", SITE),

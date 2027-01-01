@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   lab:
-    name: OWASP CRS, BunkerWeb
+    name: Real WAFs and ordinary applications
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

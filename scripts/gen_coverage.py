@@ -31,8 +31,7 @@ _ROLE_SECTIONS = [
     ("add-on", "Add-on", "A bot-management or security add-on layered on the edge, "
                          "not a rival to it."),
     ("origin", "Origin", "The stack being fronted — object storage, PaaS or a "
-                        "hosting provider. A directly-reachable origin is a "
-                        "finding, never an edge."),
+                        "hosting provider. It is never an edge."),
 ]
 
 

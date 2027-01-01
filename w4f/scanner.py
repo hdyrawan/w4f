@@ -14,7 +14,8 @@ from datetime import datetime, timezone
 
 from w4f import request_headers as RH
 from w4f.attribution import attribute
-from w4f.exposure import (assess as _exposure_assess, cert_health as _cert_health,
+from w4f.exposure import (BLOCK_PAGE, INCONCLUSIVE, NOT_REFUSED, REQUEST_FILTER,
+                          assess as _exposure_assess, cert_health as _cert_health,
                           cert_weak_crypto as _cert_weak_crypto)
 
 log = logging.getLogger(__name__)
@@ -2123,9 +2124,10 @@ def verify_block(host: str, port: int, timeout: float,
 
 
 def _verify_probe(host: str, port: int, timeout: float,
-                  headers: RH.RequestHeaders | None = None) -> tuple[dict | None, str]:
-    """(named block page or None, status line) for the --verify request. The status
-    is "" when no complete response head came back."""
+                  headers: RH.RequestHeaders | None = None) -> tuple[dict | None, str, str, str]:
+    """(named block page or None, status line, failure, Location) for the --verify
+    request. The status is "" when no complete response head came back, and ``failure``
+    then is the reason, a key of exposure.VERIFY_WHY. All as received."""
     req = (
         f"GET /?q=%3Cscript%3Everify%28%29%3B%3C%2Fscript%3E&z=1%27%20OR%20%271%27%3D%271 HTTP/1.1\r\n"
         f"Host: {host_header(host, port)}\r\n"
@@ -2134,12 +2136,14 @@ def _verify_probe(host: str, port: int, timeout: float,
         "Connection: close\r\n\r\n"
     )
     sock = None
+    failure = "no-connection"
     try:
         sock = _connect((host, port), timeout=timeout)
         ctx = _unverified_ctx()
         ctx.set_alpn_protocols(["http/1.1"])
         with ctx.wrap_socket(sock, server_hostname=host) as ts:
             sock = None  # ownership moved to ts
+            failure = "closed"
             ts.settimeout(timeout)
             ts.sendall(req.encode())
             data = b""
@@ -2150,23 +2154,28 @@ def _verify_probe(host: str, port: int, timeout: float,
                 try:
                     chunk = ts.recv(4096)
                 except socket.timeout:
+                    failure = "timed-out"
                     break
                 if not chunk:
                     break
                 data += chunk
-    except Exception:
+    except Exception as e:
         if sock is not None:
             try:
                 sock.close()
             except Exception:
                 pass
-        return None, ""
+        timed_out = failure == "closed" and isinstance(e, socket.timeout)
+        return None, "", "timed-out" if timed_out else failure, ""
 
     parsed = parse_http_response(data)
     whole = b"\r\n\r\n" in data or b"\n\n" in data
-    return match_block_page(
-        parsed["title"], parsed["head_text"], parsed["body_text"], parsed["status"]
-    ), parsed["status"] if whole else ""
+    blk = match_block_page(
+        parsed["title"], parsed["head_text"], parsed["body_text"], parsed["status"])
+    if not whole:
+        return blk, "", failure, ""
+    return (blk, parsed["status"], "" if _status_code(parsed["status"]) else "no-http",
+            (parsed.get("headers") or {}).get("location", ""))
 
 
 # What a filter answers when it refuses a request. Servers and applications have
@@ -2178,6 +2187,70 @@ _FILTER_STATUS = frozenset({403, 406, 501})
 def _status_code(status_line: str) -> int | None:
     m = re.match(r"HTTP/[0-9.]+ +([0-9]{3})(?= |$)", status_line or "")
     return int(m[1]) if m else None
+
+
+def _accepted(http: dict | None) -> bool:
+    """Did the ordinary request end in 2xx or 3xx?"""
+    code = _status_code((http or {}).get("status") or "")
+    return code is not None and 200 <= code < 400
+
+
+def _same_place(host: str, port: int, a: str, b: str) -> bool:
+    """Do two Location values send a visitor of this site to the same page?
+    The query is left out: sites often copy the request's own into it."""
+    from urllib.parse import urljoin, urlsplit
+
+    def place(location: str):
+        u = urlsplit(urljoin(f"https://{host_header(host, port)}/", location))
+        return (u.scheme, wire_host(u.hostname or "").lower(),
+                u.port or {"https": 443, "http": 80}.get(u.scheme), u.path or "/")
+    try:
+        return bool(a and b) and place(a) == place(b)
+    except ValueError:
+        return False
+
+
+def verify_record(result: dict, http: dict | None, path: str, blk: dict | None,
+                  probe_status: str, failure: str, location: str = "") -> dict:
+    """What the --verify request showed, whatever that was. Pure.
+
+    ``result`` already holds ``block`` or ``request_filter`` if there is one, ``http``
+    is the ordinary response as received, and the rest is what _verify_probe() said."""
+    code = _status_code(probe_status)
+
+    def record(outcome: str, why: str = "") -> dict:
+        out = {"outcome": outcome, "probe": probe_status if code else "", "why": why}
+        return {k: v for k, v in out.items() if v}
+
+    if blk and not blk.get("interception"):
+        return record(BLOCK_PAGE)
+    if result.get("request_filter"):
+        return record(REQUEST_FILTER)
+    if result.get("interception"):
+        return record(INCONCLUSIVE, "own-side")
+    if failure:
+        return record(INCONCLUSIVE, failure)
+    if 200 <= code < 300:
+        return record(NOT_REFUSED)
+    if code == 429:
+        return record(INCONCLUSIVE, "rate-limited")
+    # Anything else means something only beside an ordinary request for the same path.
+    if path != "/" or not http:
+        return record(INCONCLUSIVE, "nothing-to-compare")
+    if result.get("error") or result.get("mtls") or not _accepted(http):
+        return record(INCONCLUSIVE, "ordinary-refused")
+    if 300 <= code < 400:
+        # A filter may redirect to its block page, so being redirected as well is not
+        # enough: it has to be to the same place.
+        first = (http.get("redirects") or [""])[0]
+        if not location:                # a 304, or a broken redirect
+            return record(INCONCLUSIVE, "other-status")
+        if _same_place(result.get("host") or "", result.get("port") or 443, first, location):
+            return record(NOT_REFUSED)
+        return record(INCONCLUSIVE, "redirected")
+    if code in _FILTER_STATUS:          # and yet no finding: pin_caveat held it back
+        return record(INCONCLUSIVE, "own-side")
+    return record(INCONCLUSIVE, "other-status")
 
 
 def request_filter(result: dict, http: dict | None, path: str, probe_status: str) -> dict | None:
@@ -2193,9 +2266,7 @@ def request_filter(result: dict, http: dict | None, path: str, probe_status: str
             # the filter may be on our own side of the connection
             or result.get("interception") or result.get("pin_caveat")):
         return None
-    http = http or {}
-    code = _status_code(http.get("status") or "")
-    if code is None or not 200 <= code < 400 or _status_code(probe_status) not in _FILTER_STATUS:
+    if not _accepted(http) or _status_code(probe_status) not in _FILTER_STATUS:
         return None
     # After a redirect the final answer may be another page or host. What "/" itself
     # answered was the redirect, and that is acceptance too.
@@ -2496,7 +2567,7 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
             if _pw:
                 result["pin_caveat"] = _pw
         if verify:
-            blk, probe_status = _verify_probe(host, port, timeout, **extra)
+            blk, probe_status, failure, location = _verify_probe(host, port, timeout, **extra)
             if blk:
                 blk = _clean_block(blk, clean)
                 # A block page is the edge's OWN WAF page — the strongest
@@ -2518,6 +2589,11 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
                 result["request_filter"] = {
                     k: clean(v, "status")[:120] if v.startswith("HTTP/") else v
                     for k, v in found.items()}
+            seen = verify_record(result, tls.get("http"), path, blk, probe_status, failure,
+                                 location)
+            if "probe" in seen:
+                seen["probe"] = clean(seen["probe"], "status")[:120]
+            result["verify"] = seen
         if ws_path:
             result["ws"] = clean(ws_probe(host, port, ws_path, timeout, **extra))
         if grpc:

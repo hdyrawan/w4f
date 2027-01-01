@@ -12,7 +12,7 @@ import re
 from w4f import attribution as ATT
 from w4f import origincheck as OC
 from w4f.attribution import attribute
-from w4f.exposure import filter_codes
+from w4f.exposure import VERIFY_OUTCOMES, filter_codes, verify_outcome, verify_text
 from w4f.vendors import INTERESTING_HEADERS
 
 # ANSI
@@ -308,11 +308,12 @@ def _filter_text(r: dict) -> tuple[str, str] | None:
 
 
 def _with_filter(block: str, r: dict) -> str:
-    """Append the unnamed-filter finding. Like the origin checks, at the end, because
-    a block can end early on any attribution state."""
+    """Append the unnamed-filter finding, or else what --verify showed. Like the origin
+    checks, at the end, because a block can end early on any attribution state."""
     text = _filter_text(r)
     if not text:
-        return block
+        text = verify_text(r)
+        return "\n".join([block, _row2("VERIFY", _wrap(text, _DIM))]) if text else block
     return "\n".join([block, _row2("FILTER", _wrap(text[0], _YELLOW)),
                       _row2("", _wrap(text[1], _DIM))])
 
@@ -552,6 +553,9 @@ def _flag_tokens(r: dict) -> list[tuple[str, str]]:
         out.append((tag, _CRIT))
     if filter_codes(r):
         out.append(("REQUEST-FILTER", _YELLOW))
+    elif verify_text(r):
+        why = (r.get("verify") or {}).get("why") if verify_outcome(r)[1] else None
+        out.append(("verify: " + verify_outcome(r)[0] + (f" ({why})" if why else ""), _DIM))
     if r.get("error"):
         out.append((f"ERR {r['error']}".rstrip(), _CRIT))
     if r.get("interception"):
@@ -1145,6 +1149,12 @@ def _check_counts(results: list[dict]) -> dict[str, int]:
     return {s: states.count(s) for s in OC.STATE_ORDER} if states else {}
 
 
+def _verify_counts(results: list[dict]) -> dict[str, int]:
+    """Hosts per --verify outcome; empty when it did not run."""
+    seen = [o[0] for o in map(verify_outcome, results) if o]
+    return {o: seen.count(o) for o in VERIFY_OUTCOMES} if seen else {}
+
+
 def fmt_rollup(results: list[dict], elapsed: float | None = None) -> str:
     """Sweep rollup: vendor counts, unknowns, flags, weak verdicts.
 
@@ -1203,6 +1213,9 @@ def fmt_rollup(results: list[dict], elapsed: float | None = None) -> str:
         flag_bits.append(_wrap(f"errors {errors}", _CRIT))
     if flag_bits:
         lines.append(_row("flags", " · ".join(flag_bits)))
+    outcomes = _verify_counts(results)
+    if outcomes:
+        lines.append(_row("verify", " · ".join(f"{o} {n}" for o, n in outcomes.items() if n)))
     if weak:
         lines.append(_row("weak", _wrap(
             f"{weak} verdict{'s' if weak > 1 else ''} "
@@ -1257,6 +1270,8 @@ def _fmt_md_block(r: dict) -> str:
     text = _filter_text(r)
     if text:
         lines.append(f"- **Request filter** (--verify): {_md('; '.join(text))}")
+    elif verify_text(r):
+        lines.append(f"- **Verify**: {_md(verify_text(r))}")
     stopped = ((r.get("tls") or {}).get("http") or {}).get("redirect_stopped")
     if stopped:
         lines.append(f"- **Redirect not followed**: {_md(stopped)}")
@@ -1571,6 +1586,8 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
         _filter = _filter_text(r)
         if _filter:
             props["request_filter"] = r["request_filter"]
+        if verify_outcome(r):
+            props["verify"] = r["verify"]
 
         if _att.get("state") == ATT.STATE_INTERCEPTED:
             # the identity on the wire may be the middlebox's, so this must
@@ -1621,6 +1638,8 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
             rule_id = "w4f/unknown-edge"
             message = f"{host}: no CDN/WAF signature matched (unknown edge)"
 
+        if rule_id == "w4f/unknown-edge" and verify_text(r):
+            message += f"; {verify_text(r)}"
         sarif_results.append({
             "ruleId": rule_id,
             "level": level,
@@ -1911,6 +1930,11 @@ def metrics_doc(results: list[dict], regressions: int | None = None) -> str:
         metric("w4f_origin_checks",
                "Origin addresses by --check-origin state, as seen from this "
                "scanner's vantage.", [([("state", s)], c) for s, c in checks.items()])
+    outcomes = _verify_counts(results)
+    if outcomes:
+        metric("w4f_verify", "Hosts by what the --verify request showed. Not refused does "
+               "not mean that there is no WAF.",
+               [([("outcome", o)], c) for o, c in outcomes.items()])
     filters = sum(1 for r in results if filter_codes(r))
     if filters:
         metric("w4f_request_filter",
@@ -2020,7 +2044,12 @@ def html_doc(results: list[dict], elapsed: float | None = None,
         + "".join(findings) + "</table>") if findings else ""
 
     rows = []
+    verified = any(map(verify_outcome, results))
     for r in sorted(results, key=lambda x: x.get("hostport", "")):
+        seen = ""
+        if verified:
+            text = verify_text(r) or (verify_outcome(r) or ("-",))[0]
+            seen = f"<td>{esc(text)}</td>"
         att = _attribution(r)
         edge = att.get("vendor") or att.get("state") or "-"
         if origin_only(r):
@@ -2029,9 +2058,10 @@ def html_doc(results: list[dict], elapsed: float | None = None,
         rows.append(
             f'<tr><td>{esc(_hp(r))}</td><td>{esc(edge)}</td>'
             f'<td class="exp-{esc(state)}">{esc(state)}</td>'
-            f'<td>{esc(((r.get("tls") or {}).get("cert") or {}).get("issuer_org") or "-")}</td></tr>')
+            f'<td>{esc(((r.get("tls") or {}).get("cert") or {}).get("issuer_org") or "-")}</td>{seen}</tr>')
     table = ('<h2>All hosts</h2><table><tr><th>Host</th><th>Edge</th>'
-             '<th>Exposure</th><th>Cert issuer</th></tr>' + "".join(rows) + "</table>")
+             '<th>Exposure</th><th>Cert issuer</th>' + ("<th>--verify</th>" if verified else "")
+             + "</tr>" + "".join(rows) + "</table>")
 
     checks_html = also = ""
     if check_counts:

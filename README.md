@@ -192,10 +192,10 @@ certificate's own SAN list):
 | `PROTECTED` | the address is inside the detected edge's published range, **or** the edge returned its own block page (passive, or provoked by `--verify`) — proof it is inline |
 | `ORIGIN_EXPOSED` | the edge is claimed only by a label any server can send, but the address is a raw origin — the CDN/WAF may be bypassable |
 | `EDGE_UNVERIFIED` | an edge was named but the address can't be confirmed as its own; an honest unknown, not an accusation |
-| `DIRECT` | no edge recognised; the host answers directly |
+| `DIRECT` | no CDN or WAF recognised. A silent one can't be ruled out |
 
 When several hosts share a domain, w4f flags the inconsistent ones — the apex
-behind the WAF while `api.` or `legacy.` hangs bare:
+behind the WAF while `api.` or `legacy.` shows no sign of one:
 
 ```console
 $ subfinder -d example.com -silent | httpx -silent | w4f
@@ -341,7 +341,8 @@ Some WAFs, including FortiWeb, F5 ASM and AWS WAF, can look like an ordinary
 server until they block something. `--verify` sends one more request, with a
 `<script>` tag and `' OR '1'='1` in the query string, and checks the reply for a
 known block page. If the request is refused without naming a product, while an ordinary
-one is accepted, w4f reports that [something probably filters requests][verify], but not what.
+one is accepted, w4f reports that [something probably filters requests][verify], but not what. Otherwise it
+says that the request was not refused, or why it could not tell. Neither rules out a WAF.
 
 That request is meant to look like an attack. It will probably be logged and may
 trigger alerts or get your address blocked, so only use `--verify` on systems you

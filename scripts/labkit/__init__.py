@@ -11,6 +11,8 @@ See scripts/origin_lab and scripts/waf_lab.
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import http.client
 import json
 import pathlib
 import re
@@ -21,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
@@ -30,9 +33,11 @@ LABEL = "w4f.lab.run"
 WORKDIR_PREFIX = "w4f-lab-"
 READY_SECONDS = 60
 
-RUNNER_IMAGE = ("python:3.12.16-slim@sha256:"
+# Not from Docker Hub, which limits anonymous pulls. Same digests as there.
+LIBRARY = "public.ecr.aws/docker/library/"
+RUNNER_IMAGE = (LIBRARY + "python:3.12.16-slim@sha256:"
                 "df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76")
-NGINX_IMAGE = ("nginx:1.30.9-alpine@sha256:"
+NGINX_IMAGE = (LIBRARY + "nginx:1.30.9-alpine@sha256:"
                "83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce")
 
 
@@ -99,6 +104,30 @@ def docker(*args: str, check: bool = True, stdin: str | None = None,
     return p
 
 
+def pull(image: str, work: pathlib.Path) -> None:
+    """Pull a public image. An expired login for its registry makes that fail where an
+    anonymous pull works, so the second attempt uses no stored login."""
+    if docker("pull", "-q", image, check=False, timeout=600).returncode == 0:
+        return
+    host = docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}").stdout.strip()
+    empty = work / "no-logins"
+    empty.mkdir(exist_ok=True)
+    docker("--config", str(empty), "--host", host, "pull", "-q", image, timeout=600)
+
+
+def fetch(url: str, sha256: str) -> bytes:
+    """Download a release file and refuse it unless the checksum is right."""
+    try:
+        with urllib.request.urlopen(url, timeout=60) as r:
+            data = r.read()
+    except (OSError, http.client.HTTPException) as e:       # the latter when cut short
+        raise LabError(f"cannot download {url}: {e}") from None
+    found = hashlib.sha256(data).hexdigest()
+    if found != sha256:
+        raise LabError(f"{url} has checksum {found}, not {sha256}")
+    return data
+
+
 # --- the lab ------------------------------------------------------------------
 
 def page(word: str) -> str:
@@ -151,8 +180,8 @@ class Lab:
         return docker("exec", "-i", "-e", "PYTHONPATH=/src",
                       self.state["containers"]["runner"], *command, **kw)
 
-    def start(self, ports: dict[str, list[int]], sites: list[str], files: dict[str, str],
-              log) -> None:
+    def start(self, ports: dict[str, list[int]], sites: list[str],
+              files: dict[str, str | bytes], log) -> None:
         """Start everything and wait until it answers.
 
         ``ports`` are the ports that must accept connections, by server. ``sites``
@@ -170,7 +199,7 @@ class Lab:
         for image in dict.fromkeys([RUNNER_IMAGE, *(s.image for s in self.servers.values())]):
             if docker("image", "inspect", image, check=False).returncode:
                 log(f"pulling {image.split('@')[0]}")
-                docker("pull", "-q", image, timeout=600)
+                pull(image, work)
 
         log("preparing certificates")
         # On the default bridge first, because pip needs the package index.
@@ -185,10 +214,10 @@ class Lab:
                                           *dict.fromkeys(urlsplit(s).hostname for s in sites)
                                           ).stdout)
         files = {**{f"crt/{n}": text for n, text in certs.items()}, **files}
-        for name, text in files.items():
+        for name, content in files.items():
             path = work / name
             path.parent.mkdir(mode=0o755, exist_ok=True)
-            path.write_text(text)
+            path.write_bytes(content.encode() if isinstance(content, str) else content)
             # Servers drop root before reading. The parent directory is 0700, so
             # other users of this machine still cannot get here.
             path.parent.chmod(0o755)

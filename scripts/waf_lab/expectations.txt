@@ -1,15 +1,42 @@
-# What w4f must say about each server, scanned without and with --verify.
+# What w4f must say about each site, scanned without and with --verify.
 #
-#   server  passive|verify  finding  exposure  description
+#   site  passive|verify  finding  outcome[:why]  exposure  description
 #
 # A finding is "none", "filter:<ordinary>-><probe>" for an unnamed filter, or
-# "block:<product>:<status>" for a page that names one.
+# "block:<product>:<status>" for a page that names one. The outcome is the `verify`
+# record, or "-" where there must be none. The m- sites are models: they show what
+# --verify can't tell, and their lines are limits, not goals.
+#
+# a|b allows both. Anubis leaves its cookie out of about one answer in a hundred, and
+# without --verify the cookie is all that w4f sees of it.
 
-plain       passive  none                 DIRECT           nginx without a WAF
-plain       verify   none                 DIRECT           nginx without a WAF
-crs-nginx   passive  none                 DIRECT           OWASP CRS, ModSecurity 3 in nginx
-crs-nginx   verify   filter:200->403      EDGE_UNVERIFIED  stock nginx 403 page
-crs-apache  passive  none                 DIRECT           OWASP CRS, ModSecurity 2 in Apache
-crs-apache  verify   filter:200->403      EDGE_UNVERIFIED  stock Apache 403 page
-bunkerweb   passive  none                 DIRECT           BunkerWeb hides its name
-bunkerweb   verify   block:bunkerweb:403  PROTECTED        its own 403 page
+plain       passive  none                 -                              DIRECT           nginx without a WAF
+plain       verify   none                 not-refused                    DIRECT           nginx without a WAF
+crs-nginx   passive  none                 -                              DIRECT           OWASP CRS, ModSecurity 3 in nginx
+crs-nginx   verify   filter:200->403      request-filter                 EDGE_UNVERIFIED  stock nginx 403 page
+crs-apache  passive  none                 -                              DIRECT           OWASP CRS, ModSecurity 2 in Apache
+crs-apache  verify   filter:200->403      request-filter                 EDGE_UNVERIFIED  stock Apache 403 page
+bunkerweb   passive  none                 -                              DIRECT           BunkerWeb hides its name
+bunkerweb   verify   block:bunkerweb:403  block-page                     PROTECTED        its own 403 page
+naxsi       passive  none                 -                              DIRECT           NAXSI with its core rules
+naxsi       verify   filter:200->403      request-filter                 EDGE_UNVERIFIED  stock nginx 403 page
+coraza      passive  none                 -                              DIRECT           OWASP CRS, Coraza in Caddy
+coraza      verify   filter:200->403      request-filter                 EDGE_UNVERIFIED  403 without a page
+anubis      passive  none                 -                              EDGE_UNVERIFIED|DIRECT  challenges the ordinary request too
+anubis      verify   block:anubis:200     block-page                     PROTECTED        its own challenge page
+adminer     passive  none                 -                              DIRECT           application: database login page
+adminer     verify   none                 not-refused                    DIRECT           ignores the query
+registry    passive  none                 -                              DIRECT           application: container registry
+registry    verify   none                 not-refused                    DIRECT           ignores the query
+s3          passive  none                 -                              DIRECT           application: S3 server, 403 for /
+s3          verify   none                 inconclusive:ordinary-refused  DIRECT           403 both times
+m-close     passive  none                 -                              DIRECT           model: filter closes the connection
+m-close     verify   none                 inconclusive:closed            DIRECT           a fault looks the same
+m-stall     passive  none                 -                              DIRECT           model: filter never answers
+m-stall     verify   none                 inconclusive:timed-out         DIRECT           a fault looks the same
+m-page200   passive  none                 -                              DIRECT           model: block page sent with 200
+m-page200   verify   none                 not-refused                    DIRECT           an ordinary page looks the same
+m-redirect  passive  none                 -                              DIRECT           model: redirect to a block page
+m-redirect  verify   none                 inconclusive:redirected        DIRECT           a login redirect looks the same
+m-redirect-home  passive  none            -                              DIRECT           model: the same, where / redirects too
+m-redirect-home  verify   none            inconclusive:redirected        DIRECT           redirected, but not to the same place

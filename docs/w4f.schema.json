@@ -35,6 +35,21 @@
             "probe": { "type": "string" }
           }
         },
+        "verify": {
+          "description": "What the --verify request showed. Present whenever --verify was tried. 'not-refused' does not mean that there is no WAF.",
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["outcome"],
+          "properties": {
+            "outcome": { "type": "string", "enum": ["block-page", "request-filter", "not-refused", "inconclusive"] },
+            "probe": { "description": "Status line of the answer. Absent when there was none.", "type": "string" },
+            "why": {
+              "description": "Only with 'inconclusive'.",
+              "type": "string",
+              "enum": ["rate-limited", "timed-out", "closed", "no-connection", "no-http", "other-status", "redirected", "ordinary-refused", "nothing-to-compare", "own-side"]
+            }
+          }
+        },
         "cert_health": {
           "description": "Present only when a certificate was read; absent otherwise.",
           "type": "string",

@@ -550,7 +550,9 @@ def build_parser() -> argparse.ArgumentParser:
                          "report the WAF block page (catches silent WAFs like "
                          "FortiWeb/F5-ASM that passive scanning cannot see). If it is "
                          "refused without naming a product, and / is accepted, the "
-                         "report says that something probably filters requests")
+                         "report says that something probably filters requests. "
+                         "Otherwise it says that the request was not refused, which "
+                         "does not rule out a WAF, or why it could not tell")
     ap.add_argument("--ws", metavar="PATH", default=None,
                     help="OPT-IN WebSocket upgrade probe: request an upgrade at "
                          "PATH (default /) and report whether the edge answers "

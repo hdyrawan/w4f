@@ -31,7 +31,7 @@ from w4f import attribution as ATT
 PROTECTED = "PROTECTED"            # an IP sits inside the detected edge's range
 ORIGIN_EXPOSED = "ORIGIN_EXPOSED"  # edge claimed only by spoofable evidence AND the IP is a raw origin
 EDGE_UNVERIFIED = "EDGE_UNVERIFIED"  # edge named, but the IP can't be confirmed as the edge's
-DIRECT = "DIRECT"                  # no edge recognised: the host is reached directly
+DIRECT = "DIRECT"                  # no edge recognised. A silent WAF may still be there
 UNKNOWN = "UNKNOWN"                # not enough to say (no IP, error, interception)
 
 # A certificate this close to expiry that has NOT already renewed is a finding:
@@ -422,6 +422,51 @@ def filter_codes(result: dict) -> tuple[str, str] | None:
     return codes if all(_re.fullmatch(r"[0-9]{3}|redirect", c) for c in codes) else None
 
 
+# What --verify saw, in result["verify"]. `why` is set only for INCONCLUSIVE.
+BLOCK_PAGE = "block-page"               # refused, by a page that names a product
+REQUEST_FILTER = "request-filter"       # refused, by nobody we can name
+NOT_REFUSED = "not-refused"             # which is not the same as "no WAF"
+INCONCLUSIVE = "inconclusive"
+VERIFY_OUTCOMES = (BLOCK_PAGE, REQUEST_FILTER, NOT_REFUSED, INCONCLUSIVE)
+VERIFY_WHY = {
+    "rate-limited": "it was rate limited",
+    "timed-out": "it timed out",
+    "closed": "the connection was closed or reset",
+    "no-connection": "no connection was made for it",
+    "no-http": "the answer was not HTTP",
+    "other-status": "its status has other everyday causes",
+    "redirected": "it was redirected, and an ordinary request for / was not, or went elsewhere",
+    "ordinary-refused": "an ordinary request was refused or failed too",
+    "nothing-to-compare": "there was no ordinary request for / to compare it with",
+    "own-side": "something on the scanner's own side may have answered",
+}
+
+
+def verify_outcome(result: dict) -> tuple[str, str] | None:
+    """(outcome, why in words or "") of the ``verify`` record. None when --verify did
+    not run, or the record is from a damaged file."""
+    v = result.get("verify")
+    if not isinstance(v, dict) or v.get("outcome") not in VERIFY_OUTCOMES:
+        return None
+    why = v.get("why")
+    return v["outcome"], VERIFY_WHY.get(why, "") if isinstance(why, str) else ""
+
+
+def verify_text(result: dict) -> str:
+    """The --verify outcome in words, when nothing else in a report tells it."""
+    outcome, why = verify_outcome(result) or (None, "")
+    if outcome == NOT_REFUSED:
+        return "the --verify request was not refused; that does not rule out a WAF"
+    if outcome == INCONCLUSIVE:
+        return "--verify could not tell" + (f": {why}" if why else "")
+    return ""
+
+
+def _direct_reason(result: dict) -> str:
+    return "no CDN or WAF recognised; " + (verify_text(result) or (
+        "a silent WAF can't be ruled out (--verify can look for one, on systems you may test)"))
+
+
 def filter_is_all_we_know(result: dict) -> bool:
     """True when an unnamed filter is the only reason this host is not DIRECT. Such a
     host has no known edge: there is nothing to look for a way around, and losing an
@@ -454,8 +499,8 @@ def assess(result: dict) -> dict:
     block_src = (blk.get("source") if blk else None) or "unknown"
 
     # A host that errored (DNS/TLS/HTTP failure, refused connection, timeout)
-    # did NOT answer, so "traffic reaches the host directly" (DIRECT) would be a
-    # lie — we never reached it. Exposure is UNKNOWN. (mTLS is NOT an error: the
+    # did NOT answer, so "no edge recognised" (DIRECT) would say too much: there was
+    # nothing to recognise one in. Exposure is UNKNOWN. (mTLS is NOT an error: the
     # certificate-required alert is the `mtls` finding, result['error'] is unset,
     # so that path is not caught here.) This also stops a transient timeout from
     # flipping a host to DIRECT and manufacturing an INCONSISTENT --baseline
@@ -474,7 +519,7 @@ def assess(result: dict) -> dict:
                          "exposure cannot be assessed")
         return out
 
-    # No edge recognised -> normally the host is reached directly. But a WAF that
+    # No edge recognised -> DIRECT, unless something says otherwise. A WAF that
     # is passively silent (FortiWeb/AWS-WAF — the reason --verify exists) still
     # answers with its block page: a WAF demonstrably filtered the request. The
     # wording stays neutral between a fronting appliance and a host-resident WAF
@@ -513,7 +558,7 @@ def assess(result: dict) -> dict:
         codes = filter_codes(result)
         if codes:
             # Protection was seen but not placed: it may be in front of the host, on
-            # it, or the application. So not PROTECTED, and "directly" is unproven.
+            # it, or the application. So neither PROTECTED nor DIRECT.
             out["exposure"] = EDGE_UNVERIFIED
             out["edge"] = None
             out["reason"] = (f"something probably filters requests ({codes[0]} for an ordinary "
@@ -521,7 +566,7 @@ def assess(result: dict) -> dict:
                              "it is in front of this host, is not known")
             return out
         out["exposure"] = DIRECT
-        out["reason"] = "no CDN/WAF edge recognised; traffic reaches the host directly"
+        out["reason"] = _direct_reason(result)
         return out
 
     vendor = att.get("vendor")
@@ -757,7 +802,7 @@ def annotate(results: list[dict]) -> None:
     """Attach ``exposure`` to each result, then add cross-host context.
 
     A host is INCONSISTENT when a sibling under the same registrable domain is
-    protected while this one is reachable directly or exposed — a real gap a
+    protected while this one has no recognised edge, or is exposed — a real gap a
     single-host view cannot see.
 
     Safe to call again after an exposure state changed: the cross-host flags are

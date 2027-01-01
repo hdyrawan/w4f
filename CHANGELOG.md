@@ -5,6 +5,23 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [Unreleased]
+
+### Changed
+- **`DIRECT` no longer claims that traffic reaches the host directly.** w4f can't know
+  that: a WAF may stay silent. `exposure.reason` now says that no CDN or WAF was recognised,
+  and whether `--verify` looked for one. The state, exit codes and gates are unchanged.
+- The container labs pull their images from Amazon ECR Public and GitHub instead of Docker
+  Hub, with the same digests.
+
+### Added
+- **`verify` records what the `--verify` request showed:** `block-page`, `request-filter`,
+  `not-refused`, or `inconclusive` with the reason. The reports show the last two, which used
+  to look as if `--verify` had not run. `not-refused` does not mean that there is no WAF.
+- Metric `w4f_verify`, hosts by outcome.
+- The WAF lab also covers NAXSI, Coraza, Anubis, three ordinary applications, and models
+  of refusals that `--verify` can't recognise.
+
 ## [0.40.0] — 2027-01-01
 
 `--verify` now reports a WAF that it cannot name.

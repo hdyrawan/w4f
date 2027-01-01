@@ -286,7 +286,7 @@ def test_no_report_mentions_it_without_the_finding(raw_host, tmp_path, capsys):
         header, row = csv.reader(files.pop("csv").splitlines())
         assert header[-1] == "request_filter" and row[-1] == ""
         for text in (out, *files.values()):
-            assert not re.search("request.filter|FILTER", text, re.I)
+            assert not re.search("request_filter|w4f/request-filter|FILTER", text)
 
 
 def test_rollup_counts_hosts(raw_host):
