@@ -81,6 +81,6 @@ def test_the_real_expectations_fit_what_w4f_accepts():
 
 def test_images_are_pinned_and_configs_exist():
     for s in lab.SERVERS.values():
-        assert re.fullmatch(r"[a-z]+:[\w.-]*\d[\w.-]*@sha256:[0-9a-f]{64}", s.image)
+        assert re.fullmatch(r"[a-z./-]+:[\w.-]*\d[\w.-]*@sha256:[0-9a-f]{64}", s.image)
         assert (LAB_DIR / "servers" / s.config).is_file()
     assert "@sha256:" in lab.RUNNER_IMAGE

@@ -394,7 +394,7 @@ def attribute(result: dict) -> dict:
     #
     # But defer when an ORIGIN candidate HARD-explains the IP (an EC2 PTR, a
     # netblock or an origin CNAME — never a header, which explains nothing):
-    # that is an edge header seen on a directly-reachable origin, a genuine
+    # that is an edge header seen at an origin's own address, a genuine
     # origin EXPOSURE the exposure engine reads from exactly this attribution,
     # not a range mismatch. Mirror exposure's own origin test ({netblock, ptr,
     # cname}); a header-only origin match must NOT suppress the guard.

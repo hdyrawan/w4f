@@ -43,7 +43,7 @@ jq -r '.[] | .exposure.origin_candidates[]? | [.name, (.ips | join(","))] | @tsv
 ```
 
 Or the inconsistently-protected ones — the apex is behind the WAF while a
-sibling hangs bare:
+sibling shows no sign of one, or is exposed:
 
 ```bash
 jq -r '.[] | select(.exposure.inconsistent) | .hostport' out.json
@@ -310,9 +310,16 @@ w4f --target-file scope.txt --verify --quiet --json out.json
 jq -r '.[] | select(.request_filter) | [.hostport, .request_filter.probe] | @tsv' out.json
 ```
 
-This shows that a filter is there, not that it works, and it may be the application
+This shows that a filter is probably there, not that it works, and it may be the application
 itself. Leave `--path` at `/`: with another path there is nothing to compare. The
 [reference](output.md#what---verify-can-say) lists what counts and what stays silent.
+
+Otherwise `verify` says what the request showed: `not-refused`, or `inconclusive` with the
+reason. Neither means that there is no WAF. To list the hosts that were unclear:
+
+```bash
+jq -r '.[] | select(.verify.outcome == "inconclusive") | [.hostport, .verify.why] | @tsv' out.json
+```
 
 ## Collect the full evidence for one host
 

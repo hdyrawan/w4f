@@ -78,6 +78,7 @@ These keys appear only when they apply, so read them with `.get()` in Python:
 | `error_class` | the host had an error |
 | `request_headers` | [`--header`](#request-headers---header) was used and an HTTP request was made: the names of the headers, not their values |
 | `block` | a block page was recognised. `source` is `passive`, or `verify` if `--verify` provoked it. `host` is set when a redirect led to the host that sent it |
+| `verify` | `--verify` was sent. `outcome` is what it showed, `probe` the status line, `why` the reason if that is unclear. See [what `--verify` can say](#what---verify-can-say) |
 | `request_filter` | `--verify` was refused without naming a product, while an ordinary request was accepted. See [what `--verify` can say](#what---verify-can-say) |
 | `interception` | a TLS inspection device on the scanner's network answered |
 | `pin_caveat` | the certificate was not issued by a public CA, so the SPKI pin may be a gateway's rather than the host's |
@@ -213,29 +214,52 @@ anything extra unless [`--check-origin`](#origin-check---check-origin) is set.
 | `PROTECTED` | a resolved IP is inside the detected edge's published range, **or** the edge returned its own block page (passive and not from a redirect to another host, or provoked by `--verify`) — a `confirmed_by` field records which |
 | `ORIGIN_EXPOSED` | the edge is claimed only by a fixed label such as `server: cloudflare`, or by a certificate that does not cover the host, **and** the address is a raw origin — the CDN/WAF may be bypassable. With `--check-origin`, also a host whose site was fetched around its edge (`confirmed_by` is `direct-check`) |
 | `EDGE_UNVERIFIED` | there is evidence of an edge, but the IP can't be confirmed as the edge's (the vendor publishes no ranges, the header contradicts them, the CDN handled the request but something else, such as a cloud load balancer, answers at the address, or the evidence is too weak to pick a vendor). Also a host where `--verify` showed [an unnamed filter](#what---verify-can-say) and nothing else. An honest unknown, not an accusation |
-| `DIRECT` | no edge was recognised; the host is reached directly |
+| `DIRECT` | no CDN or WAF was recognised. A silent one can't be ruled out. `reason` says whether `--verify` looked for one, and what it saw |
 | `UNKNOWN` | not enough to say (no address, an error, or interception) |
 
 ### What `--verify` can say
 
-`--verify` sends one attack-shaped request for `/`. There are three outcomes:
+`--verify` sends one attack-shaped request for `/`. `verify` records the
+outcome, and is present whenever `--verify` was tried:
 
-1. **The answer is a block page that names a product.** It is recorded in `block`, and
+1. **`block-page`: the answer is a block page that names a product.** It is recorded in `block`, and
    the exposure can become `PROTECTED`.
-2. **The answer is a refusal that names nobody.** If an ordinary request for `/` was
+2. **`request-filter`: the answer is a refusal that names nobody.** If an ordinary request for `/` was
    accepted, w4f records `request_filter`: something probably filters requests. Web servers with
    ModSecurity and the OWASP Core Rule Set answer like this, with the server's own 403
    page. Nothing in that answer shows which product refused, so w4f names none.
-3. **Anything else.** w4f says nothing. That does not mean there is no WAF.
+3. **`not-refused`: the answer is 2xx**, or a redirect to the same place
+   as an ordinary request for `/`, leaving the query aside. That does not mean there is no WAF.
+4. **`inconclusive`: w4f could not tell.** `why` gives the reason.
 
 ```json
+"verify": {"outcome": "request-filter", "probe": "HTTP/1.1 403 Forbidden"},
 "request_filter": {"source": "verify", "ordinary": "HTTP/1.1 200 OK", "probe": "HTTP/1.1 403 Forbidden"}
 ```
 
-`ordinary` is `"redirect"` when `/` answered with a redirect.
+`ordinary` is `"redirect"` when `/` answered with a redirect. `probe` is missing when no
+complete answer came back.
+
+| `why` | Meaning |
+|---|---|
+| `rate-limited` | the answer was 429 |
+| `timed-out`, `closed` | no complete answer in time, or the connection was closed or reset first. Also a response header over 64 KB |
+| `no-connection` | the connection or the TLS handshake failed |
+| `no-http` | the answer had no HTTP status |
+| `other-status` | a status such as 400, 404 or 500, which has other everyday causes |
+| `redirected` | the request was redirected, and an ordinary request for `/` was not, or went elsewhere |
+| `ordinary-refused` | an ordinary request for `/` was refused or failed too, or a client certificate was demanded |
+| `nothing-to-compare` | the status needs comparing with an ordinary request for `/`, and there was none (`--path`, `--no-http`) |
+| `own-side` | something on your own network may have answered (`interception` or `pin_caveat`) |
+
+**What it cannot see.** A WAF can also refuse by closing the connection, by not answering,
+by redirecting to a block page (even where `/` itself redirects elsewhere), or with a block page sent as 200. w4f reports the first
+three as `inconclusive` and the last as `not-refused`, unless the page names a known
+product. Broken networks and ordinary applications do all of these, so none of them counts
+as a filter.
 
 One comparison can't tell a WAF from an application that rejects odd input. So w4f
-speaks only when both answers are clear:
+reports a filter only when both answers are clear:
 
 | The `--verify` answer | Result | Why |
 |---|---|---|
@@ -272,11 +296,11 @@ counts losing a known edge as a regression.
 
 | Output | What it shows |
 |---|---|
-| console | the flag `REQUEST-FILTER` and a `FILTER` line |
-| `--md`, `--html` | the comparison and what it means |
-| `--csv` | the last column, `request_filter`, for example `200->403` |
-| `--sarif` | `w4f/request-filter`, level note |
-| `--metrics` | `w4f_request_filter`, only when a host has the finding |
+| console | the flag `REQUEST-FILTER` and a `FILTER` line. For `not-refused` and `inconclusive`, a `VERIFY` line |
+| `--md`, `--html` | the comparison and what it means, or the outcome |
+| `--csv` | the last column, `request_filter`, for example `200->403`. The other outcomes are not in the CSV |
+| `--sarif` | `w4f/request-filter`, level note. The outcome is in the properties, and in the message of `w4f/unknown-edge` |
+| `--metrics` | `w4f_request_filter`, only when a host has the finding. `w4f_verify` counts hosts by outcome |
 | `--fail-on` | no condition of its own, and `block` does not fire |
 
 **With `--baseline`, use the same options for both runs.** A filter that is gone

@@ -109,13 +109,20 @@ on a live site:
 
 ## How `--verify` is tested
 
-Every pull request also scans real WAFs in containers
-([`scripts/waf_lab/`](../scripts/waf_lab/)), without and with `--verify`: the OWASP Core
-Rule Set with ModSecurity on nginx and on Apache, BunkerWeb, and a server without a WAF.
+Every pull request also scans containers
+([`scripts/waf_lab/`](../scripts/waf_lab/)), without and with `--verify`. Six run real WAFs:
+the OWASP Core Rule Set with ModSecurity on nginx and on Apache and with Coraza in Caddy,
+NAXSI, BunkerWeb and Anubis. Four have none: nginx and three ordinary applications, one of
+which refuses an ordinary request too.
 
-- **Without `--verify` all four look alike.** None shows a sign of a WAF.
-- **With it**, both Core Rule Set servers are reported as an unnamed filter, BunkerWeb by
-  name, and the server without a WAF as before.
+- **Without `--verify`, only Anubis shows a sign of a WAF:** it sets a cookie on most
+  answers.
+- **With it**, BunkerWeb and Anubis are named, and the other four WAFs are reported as an
+  unnamed filter. None of the four servers without a WAF is.
+- **Known blind spots.** nginx rules model a filter that closes the connection, never
+  answers, redirects, or sends its block page with status 200. w4f reports
+  [none of them as a filter](output.md#what---verify-can-say), because faults and ordinary
+  applications look the same.
 - **Not covered:** other products, other rule settings, WAFs that answer with another
   status, and applications that refuse such a request themselves. BunkerWeb runs from its
   main image without its scheduler, and with a higher rate limit than its default.

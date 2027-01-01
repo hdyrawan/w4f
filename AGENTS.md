@@ -210,7 +210,14 @@ the result gets `request_filter`. Keep it out of `block` and out of attribution,
 never name a vendor from it: a stock 403 page looks the same whoever sent it. One
 comparison can't tell a WAF from an application, so silence is the default; do not
 widen the statuses without evidence. It only lifts `DIRECT` to `EDGE_UNVERIFIED`, and
-such a host has no known edge (`filter_is_all_we_know()`). Run
+such a host has no known edge (`filter_is_all_we_know()`).
+
+**`DIRECT` means that no CDN or WAF was recognised, nothing more.** Never write that
+traffic reaches the host directly, or that there is no WAF. `verify` records what the
+`--verify` request showed: `block-page`, `request-filter`, `not-refused` or
+`inconclusive` with a fixed reason. `not-refused` is not "no WAF". A closed
+connection, a timeout, a redirect and a block page sent as 200 are not findings,
+because faults and ordinary applications do the same. Run
 `scripts/waf_lab/lab.py run` after changing any of this.
 
 **Provenance is a first-class field.** Every block result carries

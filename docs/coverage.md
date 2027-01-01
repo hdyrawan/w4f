@@ -152,7 +152,7 @@ A bot-management or security add-on layered on the edge, not a rival to it.
 
 ## Origin (29)
 
-The stack being fronted — object storage, PaaS or a hosting provider. A directly-reachable origin is a finding, never an edge.
+The stack being fronted — object storage, PaaS or a hosting provider. It is never an edge.
 
 | Product | Signals |
 |---|---|
