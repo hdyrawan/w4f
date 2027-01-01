@@ -247,21 +247,42 @@ def _is_origin_vendor(vendor: str) -> bool:
     return ATT.role_of({"vendor": vendor}) == "origin"
 
 
-def edge_vendors(result: dict) -> list[str]:
+def edge_vendors(result: dict, drop=frozenset()) -> list[str]:
     """Every vendor that could be this host's edge, the attributed one first.
 
     Wider than the headline on purpose. An answer from any of them may be the
-    normal path, and calling that a bypass would be a false accusation."""
+    normal path, and calling that a bypass would be a false accusation.
+    ``drop`` leaves vendors out, with the networks that only they bring in."""
     from w4f.vendors import VENDORS
     att = result.get("attribution") or {}
     names = [att.get("vendor"), (result.get("exposure") or {}).get("edge")]
     names += [c.get("vendor") for c in att.get("candidates") or []
               if ATT.role_of(c) == "edge"]
-    names = [n for n in names if n and not _is_origin_vendor(n)]
+    names = [n for n in names if n and n not in drop and not _is_origin_vendor(n)]
     for n in list(names):
         names += [c for c in (VENDORS.get(n) or {}).get("runs_on") or []
                   if not _is_origin_vendor(c)]
     return list(dict.fromkeys(names))
+
+
+def own_edges(result: dict, reference: dict | None = None) -> list[str]:
+    """The edges this host itself is behind, which is what can be bypassed.
+
+    The scan follows redirects, so an edge named only by headers may be the
+    redirect target's. ``reference`` was fetched without following any, so an edge
+    it names is this host's own, and so is one whose block page --verify provoked."""
+    if not EXP._http_from_elsewhere(result):
+        return edge_vendors(result)
+    att = result.get("attribution") or {}
+    foreign = {c.get("vendor") for c in [att, *(att.get("candidates") or [])]
+               if EXP.only_http(c)}
+    shown = [m["vendor"] for m in _matches(reference) if _is_cloud_edge(m)
+             ] if reference and reference.get("address") else []
+    block = EXP._own_block(result)
+    if block and block.get("vendor"):
+        shown.append(block["vendor"])
+    shown = [v for v in shown if not _is_origin_vendor(v)]
+    return list(dict.fromkeys(shown + edge_vendors(result, foreign - set(shown))))
 
 
 def _version(addr: str) -> int:
@@ -551,25 +572,33 @@ def reference_problem(reference: dict | None) -> str | None:
     return None
 
 
-def _other_party(observation: dict, ptrs, edges) -> tuple[str | None, list[str]]:
-    """(evidence that the attributed edge answered, other cloud edges seen).
+def _is_cloud_edge(match: dict) -> bool:
+    return (ATT.role_of(match) == "edge" and match.get("deployment") != "on-prem"
+            and not ATT._is_addon(match))
+
+
+def _matches(response: dict, ptrs=()) -> list[dict]:
+    """Signatures in one direct response.
 
     The certificate is left out: an edge's own origin CA issues certificates for
     exactly the origins this check is meant to find."""
-    matches = fingerprint({
-        "ips": [str(_reached_ip(observation["address"]))], "ptr": list(ptrs or ()),
-        "tls": {"http": {k: observation.get(k) or d for k, d in (
+    return fingerprint({
+        "ips": [str(_reached_ip(response["address"]))], "ptr": list(ptrs or ()),
+        "tls": {"http": {k: response.get(k) or d for k, d in (
             ("status", ""), ("headers", {}), ("set-cookie-list", []))}},
     })
+
+
+def _other_party(observation: dict, ptrs, edges) -> tuple[str | None, list[str]]:
+    """(evidence that the attributed edge answered, other cloud edges seen)."""
     others = []
-    for m in matches:
+    for m in _matches(observation, ptrs):
         vendor = m["vendor"]
         if vendor in _ORIGIN_SIDE and vendor not in edges:
             continue
         if any(EXP._vendor_corresponds(vendor, e) for e in edges):
             return f"{vendor}: {sanitize_text(m['evidence'][0])[:120]}", others
-        if (ATT.role_of(m) == "edge" and m.get("deployment") != "on-prem"
-                and not ATT._is_addon(m)):
+        if _is_cloud_edge(m):
             others.append(vendor)
     return None, others
 
@@ -628,12 +657,15 @@ _BASIS_TEXT = {
 
 
 def judge(host: str, reference: dict | None, observation: dict, *, source: str,
-          edges=(), ptrs=(), port: int = 443, is_reference: bool = False) -> dict:
+          edges=(), ptrs=(), port: int = 443, is_reference: bool = False,
+          foreign=()) -> dict:
     """What one direct response proves. Pure.
 
     ``reference`` and ``observation`` are ``scanner.fetch_at`` results.
     ``is_reference`` says both came from the same address and port, so nothing
-    was bypassed. Returns ``state``, ``reason`` and ``evidence``, plus
+    was bypassed. ``edges`` are the host's own; ``foreign`` ones were seen only
+    after a redirect, so they can answer but not be bypassed.
+    Returns ``state``, ``reason`` and ``evidence``, plus
     ``status``, ``refusal_basis``, ``identity`` and ``content`` where they apply.
     The egress control is the caller's job (see :func:`discount_for_egress`).
     """
@@ -668,7 +700,7 @@ def judge(host: str, reference: dict | None, observation: dict, *, source: str,
 
     if _intercepted(observation):
         return verdict(UNPROVEN, "a middlebox on the scanner's path answered for this address")
-    edge_evidence, others = _other_party(observation, ptrs, edges)
+    edge_evidence, others = _other_party(observation, ptrs, [*edges, *foreign])
     if edge_evidence:
         return verdict(EDGE, "the edge itself answered here, so this is not a bypass",
                        edge_evidence)
@@ -722,11 +754,13 @@ def discount_for_egress(verdict: dict, why: str) -> dict:
 
 # --- recording ----------------------------------------------------------------
 
-def apply(result: dict, checks: list[dict], reference: dict | None = None) -> None:
+def apply(result: dict, checks: list[dict], reference: dict | None = None,
+          bypassed: bool = True) -> None:
     """Record checks under ``exposure`` and promote the state if one proves it.
 
     Only ``serves-site`` changes the verdict, and only on a host said to have an
     edge. DIRECT and UNKNOWN hosts keep their state: there is no edge to bypass.
+    ``bypassed`` is False when the edge turned out to be the redirect target's.
     """
     exposure = result.get("exposure")
     if not isinstance(exposure, dict):
@@ -736,7 +770,8 @@ def apply(result: dict, checks: list[dict], reference: dict | None = None) -> No
         exposure["origin_reference"] = reference
     serving = [c for c in checks if c.get("state") == SERVES_SITE]
     before = exposure.get("exposure")
-    if not serving or before not in (EXP.PROTECTED, EXP.EDGE_UNVERIFIED, EXP.ORIGIN_EXPOSED):
+    if (not serving or before not in (EXP.PROTECTED, EXP.EDGE_UNVERIFIED, EXP.ORIGIN_EXPOSED)
+            or (EXP._http_from_elsewhere(result) and not bypassed)):
         return
     exposure["passive_exposure"] = before
     exposure["confirmed_by"] = "direct-check"
@@ -818,6 +853,13 @@ def _check_host(result: dict, declared, *, fetch, resolve, egress: _EgressContro
         if problem:
             recorded["problem"] = problem
 
+    edges: list[str] = []
+    broken: Exception | None = None
+    try:
+        edges = own_edges(result, reference)
+        foreign = [e for e in edge_vendors(result) if e not in edges]
+    except Exception as e:
+        broken = e
     checks: list[dict] = []
     done: dict[tuple, dict] = {}        # two declarations may share an address
     for entry in entries:
@@ -826,11 +868,13 @@ def _check_host(result: dict, declared, *, fetch, resolve, egress: _EgressContro
         if "state" not in entry:
             if key not in done:
                 try:
+                    if broken:          # without the edges nothing can be judged
+                        raise broken
                     same = key == (ref_addr, port)
                     observation = reference if same else get(*key)
                     found = judge(host, reference, observation, source=entry["source"],
-                                  edges=edge_vendors(result), ptrs=ptrs, port=port,
-                                  is_reference=same)
+                                  edges=edges, ptrs=ptrs, port=port,
+                                  is_reference=same, foreign=foreign)
                     if found["state"] in (SERVES_SITE, REFUSED):
                         why = egress.problem(host, entry["port"], _version(entry["address"]))
                         if why:
@@ -842,7 +886,7 @@ def _check_host(result: dict, declared, *, fetch, resolve, egress: _EgressContro
             entry.update(done[key])
         checks.append(entry)
 
-    apply(result, checks, recorded)
+    apply(result, checks, recorded, bypassed=bool(edges))
 
 
 def run(results: list[dict], declared, *, fetch, resolve, egress_control, path: str = "/",
