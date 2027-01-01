@@ -128,6 +128,82 @@ Exit 4 (a gated finding) and exit 1 (a host errored) both read as a failing
 `scan` step, so the job fails on either. Drop the `--fail-on` line to report to
 the dashboard without failing the build.
 
+## Prove your origins refuse direct requests (your own systems only)
+
+Run this after every firewall, DNS or load-balancer change, and on a schedule. It
+fails the job if an origin serves the site without the CDN or WAF, or if w4f could
+not show that it refuses.
+
+Before you start:
+
+1. **Run it from outside the origin's allowlist.** A GitHub-hosted runner is
+   usually fine. A self-hosted runner or VPN that the origin trusts is let in and
+   makes a closed origin look open.
+2. **Pick a stable page.** It should be over 1 KB, mostly text, and the same on
+   every request, such as an "about" page. Check the size with
+   `curl -s https://www.example.com/about | wc -c`.
+3. **Let the runner through the edge.** If the CDN or WAF blocks or challenges it,
+   there is nothing to compare with and every origin reads `unproven`. Allow the
+   runner at the edge only, never at the origin, or pick a `--path` the edge does
+   not challenge.
+4. **Store the origins as a secret**, here `W4F_ORIGINS`, one per line:
+
+   ```text
+   www.example.com 203.0.113.50
+   www.example.com origin-lb.example.com:8443
+   ```
+
+   Check that the addresses are still yours. A stale entry sends the request to
+   whoever has that address now.
+
+```yaml
+name: origin check
+on:
+  schedule: [{ cron: "30 6 * * *" }]   # daily
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  origins:
+    runs-on: ubuntu-latest              # must be outside the origin's allowlist
+    steps:
+      - run: pipx install "w4f[full]"
+      - name: Check the origins
+        env:
+          W4F_ORIGINS: ${{ secrets.W4F_ORIGINS }}
+        run: |
+          umask 077
+          origins="$RUNNER_TEMP/origins.txt"
+          trap 'rm -f "$origins"' EXIT
+          printf '%s\n' "$W4F_ORIGINS" > "$origins"
+          w4f --target www.example.com --path /about \
+            --check-origin --known-origins "$origins" \
+            --fail-on origin-unlocked,origin-confirmed \
+            --quiet --json "$RUNNER_TEMP/checks.json"
+      - name: Show what happened, without addresses
+        if: failure()
+        run: |
+          [ -f "$RUNNER_TEMP/checks.json" ] || exit 0
+          jq -r '.[] | .hostport as $h | .exposure.origin_checks[]?
+            | [$h, .state, .reason] | @tsv' "$RUNNER_TEMP/checks.json"
+```
+
+| Exit code | Meaning |
+|---|---|
+| 0 | every declared origin refused or was unreachable, from this runner |
+| 4 | an origin served the site, or was not shown to refuse. The last step says which, and why |
+| 2 | the check never ran: a bad option, or a missing or malformed secret |
+| 1 | a host in the run failed to scan. With the gate above, a declared origin of that host gives 4 instead |
+
+Keep `--quiet`, and don't publish the reports: the console, JSON, Markdown, HTML
+and SARIF all contain the origin addresses. The [limits][limits] explain what
+a passing run does not prove. In particular, only the declared port is tested,
+and only over TLS: an origin that still serves the site over plain HTTP on port 80
+passes. List IPv6 origins in a separate run with its own secret, so that they are
+compared with the edge over IPv6.
+
+[limits]: output.md#limits
+
 ## Watch for protection regressions (continuous monitoring)
 
 Scan on a schedule, keep the last run, and alert when a host's protection drops

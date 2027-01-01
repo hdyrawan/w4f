@@ -76,6 +76,69 @@
         "exposure": {
           "type": "string",
           "enum": ["PROTECTED", "ORIGIN_EXPOSED", "EDGE_UNVERIFIED", "DIRECT", "UNKNOWN"]
+        },
+        "confirmed_by": {
+          "description": "What confirmed the state, when more than the passive view did. 'direct-check' means an origin check (--check-origin) got the site from an address that is not the edge.",
+          "type": "string"
+        },
+        "passive_exposure": {
+          "description": "The state before an origin check changed or confirmed it. Present only when confirmed_by is 'direct-check'.",
+          "type": "string",
+          "enum": ["PROTECTED", "ORIGIN_EXPOSED", "EDGE_UNVERIFIED", "DIRECT", "UNKNOWN"]
+        },
+        "origin_checks": {
+          "description": "Present only when --check-origin had an address to consider for this host. One entry per address, and at least one per known origin.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/origin_check" }
+        },
+        "origin_reference": {
+          "description": "The response through the edge that the origin checks were compared with. 'problem' is present when it could not be used.",
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["address", "status"],
+          "properties": {
+            "address": { "type": "string" },
+            "status": { "type": "string" },
+            "problem": { "type": "string" }
+          }
+        }
+      }
+    },
+    "origin_check": {
+      "description": "What one address did with a direct request. 'refused' and 'unreachable' describe what was seen from the scanner's vantage, not proof that the origin refuses everyone.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["address", "port", "source", "state", "reason"],
+      "properties": {
+        "address": { "description": "Null when a declared name did not resolve.", "type": ["string", "null"] },
+        "port": { "type": "integer" },
+        "source": { "type": "string", "enum": ["declared", "rrset", "rrset-unconfirmed", "san"] },
+        "declared_as": { "type": "string" },
+        "name": { "type": "string" },
+        "state": {
+          "type": "string",
+          "enum": ["serves-site", "unproven", "edge", "skipped", "unreachable", "refused"]
+        },
+        "reason": { "type": "string" },
+        "evidence": { "type": "array", "items": { "type": "string" } },
+        "status": { "type": "string" },
+        "refusal_basis": {
+          "description": "Present only when state is 'refused'.",
+          "type": "string",
+          "enum": ["client-certificate", "http-status", "connection-closed", "sni-rejected"]
+        },
+        "identity": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["declared", "own-address", "cert-verified", "same-leaf"] }
+        },
+        "content": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["match"],
+          "properties": {
+            "match": { "type": "string", "enum": ["exact", "similar", "redirect", "none"] },
+            "ratio": { "type": "number" }
+          }
         }
       }
     }

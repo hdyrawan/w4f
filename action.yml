@@ -19,7 +19,7 @@ inputs:
     required: false
     default: ""
   fail-on:
-    description: "Comma-separated gate conditions, exit 4 when any host matches: origin-exposed, cert-expired, cert-expiring, cert-weak, block, mtls, interception, unknown-edge, ambiguous, or 'any'. Empty disables gating."
+    description: "Comma-separated gate conditions, exit 4 when any host matches: origin-exposed, cert-expired, cert-expiring, cert-weak, block, mtls, interception, unknown-edge, ambiguous, origin-confirmed and origin-unlocked (both need --check-origin in args), or 'any'. Empty disables gating."
     required: false
     default: ""
   sarif-file:
@@ -67,7 +67,7 @@ runs:
         # input, `uses: hdyrawan/w4f@vX.Y.Z` installs w4f ==X.Y.Z, not whatever
         # is latest on PyPI. Kept in step with __version__ by
         # tests/test_readme_consistency.py. Override `version` to track another.
-        W4F_PINNED: "==0.37.0"
+        W4F_PINNED: "==0.38.0"
       run: |
         set -euo pipefail
         # Build the pip spec from env (inputs are bound via env:, never templated

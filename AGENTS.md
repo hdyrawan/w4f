@@ -166,8 +166,8 @@ a string was observed.
 
 ## Verification methodology (passive vs --verify)
 
-w4f has two intentional detection modes; keep their evidence strictly
-separate.
+w4f has two detection modes (passive and `--verify`) and one opt-in exposure
+check (`--check-origin`); keep their evidence strictly separate.
 
 **Passive mode** (default) observes DNS / A-AAAA / CNAME / PTR / IP
 ownership / TLS / cert issuer-SAN / SPKI / the normal HTTP response /
@@ -189,6 +189,19 @@ control: no exploit payloads, no WAF-evasion logic, no destructive or
 fuzz testing. Do NOT remove, weaken, or bypass `--verify`; do NOT label a
 silent WAF "absent" merely because the passive scan is quiet when --verify
 can establish its presence.
+
+**Origin check (`--check-origin`)** sends one ordinary GET, with the
+target's own SNI and Host, to each owner-declared origin and to a bounded
+set of addresses found in the target's own DNS, plus one reference GET
+through the edge and egress-control handshakes to a documentation address,
+at most one for each host, origin port and IP version. An origin that is
+itself the reference address is not fetched twice, and an address inside the
+attributed edge's range is not contacted. Use it only on systems you are
+authorised to test. It sends no payloads, follows no redirects, and never
+contacts internal addresses unless the target itself is internal and the
+origin was declared. Its evidence is recorded as `direct-check`, never feeds
+attribution, and a refusal is reported as "from this vantage", never as
+proof that the origin is locked.
 
 **Provenance is a first-class field.** Every block result carries
 `source: "passive"` (a refusal page the edge handed us) or

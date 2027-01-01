@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 
 from w4f import attribution as ATT
+from w4f import origincheck as OC
 from w4f.attribution import attribute
 from w4f.vendors import INTERESTING_HEADERS
 
@@ -240,7 +241,89 @@ def fmt_verdict(verdict: list[dict]) -> str:
     )
 
 
+# --- origin checks (--check-origin), shared by every output -------------------
+
+_CHECK_COLOR = {OC.SERVES_SITE: _CRIT, OC.REFUSED: _GREEN, OC.UNREACHABLE: _GREEN}
+
+
+def _origin_checks(r: dict) -> list[dict]:
+    checks = (r.get("exposure") or {}).get("origin_checks")
+    return [c for c in checks if isinstance(c, dict)] if isinstance(checks, list) else []
+
+
+def _confirmed_exposure(r: dict) -> bool:
+    exp = r.get("exposure") or {}
+    return exp.get("exposure") == "ORIGIN_EXPOSED" and exp.get("confirmed_by") == "direct-check"
+
+
+def _check_where(c: dict) -> str:
+    from w4f.scanner import sanitize_text
+    name = sanitize_text(c.get("address") or c.get("declared_as") or c.get("name") or "?")
+    return (f"[{name}]" if ":" in name else name) + f":{sanitize_text(c.get('port', '?'))}"
+
+
+def _check_source(c: dict) -> str:
+    """Where the address came from, with the name it was found under if it
+    differs from the address."""
+    from w4f.scanner import sanitize_text
+    name = c.get("declared_as") or c.get("name")
+    out = str(c.get("source") or "?")
+    if name and name != c.get("address"):
+        out += f" as {name}" if c.get("source") == "declared" else f" {name}"
+    return sanitize_text(out)
+
+
+def _check_reason(c: dict) -> str:
+    from w4f.scanner import sanitize_text
+    out = sanitize_text(c.get("reason") or "")
+    if c.get("refusal_basis"):
+        out += f" (basis: {sanitize_text(c['refusal_basis'])})"
+    return out
+
+
+def _check_evidence(c: dict) -> str:
+    from w4f.scanner import sanitize_text
+    return sanitize_text("; ".join(str(e) for e in c.get("evidence") or []))
+
+
+def _check_detail(c: dict) -> str:
+    return "; ".join(filter(None, (_check_reason(c), _check_evidence(c))))
+
+
+def _check_summary(checks: list[dict]) -> str:
+    """One line per host for SARIF: every address with its state and reason."""
+    return "; ".join(f"{_check_where(c)} {c.get('state')} ({_check_reason(c)})" for c in checks)
+
+
+def _with_origin_checks(block: str, r: dict) -> str:
+    """Append the origin checks to a finished per-host block.
+
+    Appended here because a block can end early on any attribution state, an
+    errored host included, and a declared origin must never go unmentioned."""
+    checks = _origin_checks(r)
+    if not checks:
+        return block
+    lines = [block]
+    if _confirmed_exposure(r) and "ORIGIN EXPOSED" not in block:
+        lines.append(_row2("EXPOSURE", _wrap(
+            "ORIGIN EXPOSED — " + r["exposure"].get("reason", ""), _CRIT)))
+    width = max(len(_check_where(c)) for c in checks)
+    for i, c in enumerate(checks):
+        state = str(c.get("state"))
+        lines.append(_row2("CHECKED" if i == 0 else "",
+                           f"{_check_where(c):<{width}}  "
+                           + _wrap(f"{state:<11}", _CHECK_COLOR.get(state, _YELLOW))
+                           + f"  {_check_source(c)}"))
+        for text in filter(None, (_check_reason(c), _check_evidence(c))):
+            lines.append(_row2("", _wrap(text, _DIM)))
+    return "\n".join(lines)
+
+
 def fmt_block(r: dict) -> str:
+    return _with_origin_checks(_full_block(r), r)
+
+
+def _full_block(r: dict) -> str:
     att = _attribution(r)
     if r.get("error") and not (r.get("verdict") or (r.get("tls") or {}).get("cert")):
         return f"{r['hostport']}\n{_row('error', _wrap(r['error'], _RED))}"
@@ -471,6 +554,8 @@ def _flag_tokens(r: dict) -> list[tuple[str, str]]:
     _oc = (r.get("exposure") or {}).get("origin_candidates") or []
     if _oc:
         out.append((f"ORIGIN-CAND {len(_oc)}", _CRIT))
+    if OC.unsettled_declared(_origin_checks(r)):
+        out.append(("ORIGIN-UNPROVEN", _YELLOW))
     if r.get("evidence_split"):
         out.append(("SPLIT-EVIDENCE", _YELLOW))
     if http.get("redirects"):
@@ -723,6 +808,11 @@ def _observed_rows(r: dict, indent: str = "    ") -> list[str]:
 
 
 def fmt_compact_block(r: dict) -> str:
+    """The triage block, followed by the origin checks if any ran."""
+    return _with_origin_checks(_compact_block(r), r)
+
+
+def _compact_block(r: dict) -> str:
     """Per-host block, driven by the attribution STATE.
 
     Each state answers a different question, so each gets its own shape: a
@@ -837,6 +927,8 @@ def needs_detail_block(r: dict) -> bool:
       * a GENUINELY competing edge (a MEDIUM-or-better alternative) is in
         play — worth a second look.
 
+    An origin check (--check-origin) always gets one: its evidence is the point.
+
     A common origin LAYER (cloudflare → nginx) or a trivial LOW alternative
     is deliberately NOT enough on its own: the table's "EDGE +N" cell already
     signals it and the full stack is in the --verbose view, so forcing a
@@ -853,7 +945,7 @@ def needs_detail_block(r: dict) -> bool:
         return True
     exp = r.get("exposure") or {}
     if (exp.get("exposure") == "ORIGIN_EXPOSED" or exp.get("inconsistent")
-            or exp.get("origin_candidates")):
+            or exp.get("origin_candidates") or _origin_checks(r)):
         return True
     if any((a.get("score") or 0) >= ATT.MEDIUM_AT
            for a in (att.get("alternatives") or [])):
@@ -1015,6 +1107,12 @@ def _exposure_lines(r: dict) -> list[str]:
     return out
 
 
+def _check_counts(results: list[dict]) -> dict[str, int]:
+    """Origin checks per state across a sweep; empty when none ran."""
+    states = [c.get("state") for r in results for c in _origin_checks(r)]
+    return {s: states.count(s) for s in OC.STATE_ORDER} if states else {}
+
+
 def fmt_rollup(results: list[dict], elapsed: float | None = None) -> str:
     """Sweep rollup: vendor counts, unknowns, flags, weak verdicts.
 
@@ -1091,6 +1189,11 @@ def fmt_rollup(results: list[dict], elapsed: float | None = None) -> str:
         bits.append(f"protected {es[_EXP.PROTECTED]}")
     if bits:
         lines.append(_row("exposure", " · ".join(bits)))
+    states = _check_counts(results)
+    if states:
+        lines.append(_row("origins", " · ".join(
+            _wrap(f"{s} {n}", _CHECK_COLOR.get(s, _YELLOW)) for s, n in states.items() if n)
+            + _wrap("  (from this vantage)", _DIM)))
     return "\n".join(lines)
 
 
@@ -1112,6 +1215,18 @@ def _md(v) -> str:
 
 
 def _fmt_md_block(r: dict) -> str:
+    lines = [_md_block(r)]
+    if _confirmed_exposure(r):
+        lines.append(f"- **Exposure**: ORIGIN EXPOSED — {_md(r['exposure'].get('reason', ''))}")
+    checks = _origin_checks(r)
+    if checks:
+        lines.append("- **Origin check** (--check-origin):")
+        lines += [f"  - {_md(_check_where(c))} — **{_md(c.get('state'))}** "
+                  f"({_md(_check_source(c))}): {_md(_check_detail(c))}" for c in checks]
+    return "\n".join(lines)
+
+
+def _md_block(r: dict) -> str:
     lines = [f"### {_md(r['hostport'])}"]
     if r.get("error"):
         lines.append(f"- **ERROR**: {_md(r['error'])}")
@@ -1232,6 +1347,8 @@ CSV_HEADER = [
     "cert_health",
     # appended (0.27.0) — weak-crypto findings (deprecated sig / undersized key)
     "cert_weak",
+    # appended — worst --check-origin state; empty when none ran
+    "origin_check",
 ]
 
 
@@ -1301,6 +1418,7 @@ def csv_doc(results: list[dict]) -> str:
             len((r.get("exposure") or {}).get("origin_candidates") or []),
             r.get("cert_health", ""),
             "; ".join(r.get("cert_weak") or []),
+            OC.worst_state(_origin_checks(r)) or "",
         ]])
     return buf.getvalue()
 
@@ -1400,6 +1518,10 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
             "origin_candidates": (r.get("exposure") or {}).get("origin_candidates") or [],
         }
 
+        _checks = _origin_checks(r)
+        if _checks:
+            props["origin_checks"] = _checks
+
         if _att.get("state") == ATT.STATE_INTERCEPTED:
             # the identity on the wire may be the middlebox's, so this must
             # never be filed under the vendor rule for the host
@@ -1461,7 +1583,36 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
             "properties": props,
         })
         _exp = r.get("exposure") or {}
-        if _exp.get("exposure") == "ORIGIN_EXPOSED":
+        # Proven beats suspected: one exposure result per host, never both.
+        _serving = [c for c in _checks if c.get("state") == OC.SERVES_SITE]
+        if _serving:
+            _rule("w4f/origin-confirmed", "origin-confirmed",
+                  "an origin served this site directly, without its CDN/WAF "
+                  "(--check-origin)", "error")
+            sarif_results.append({
+                "ruleId": "w4f/origin-confirmed",
+                "level": "error",
+                "message": {"text": f"{host}: {_check_summary(_serving)}"},
+                "locations": [{"physicalLocation": {
+                    "artifactLocation": {"uri": _sarif_uri(host, r.get("port"))},
+                    "region": {"startLine": 1}}}],
+                "properties": props,
+            })
+        _unproven = OC.unsettled_declared(_checks)
+        if _unproven:
+            _rule("w4f/origin-unproven", "origin-unproven",
+                  "a known origin was not shown to refuse direct requests, nor to "
+                  "serve the site (--check-origin)", "note")
+            sarif_results.append({
+                "ruleId": "w4f/origin-unproven",
+                "level": "note",
+                "message": {"text": f"{host}: {_check_summary(_unproven)}"},
+                "locations": [{"physicalLocation": {
+                    "artifactLocation": {"uri": _sarif_uri(host, r.get("port"))},
+                    "region": {"startLine": 1}}}],
+                "properties": props,
+            })
+        if _exp.get("exposure") == "ORIGIN_EXPOSED" and not _serving:
             _rule("w4f/origin-exposed", "origin-exposed",
                   "edge claimed only by a spoofable header while the address is "
                   "a raw origin — the CDN/WAF may be bypassable", "warning")
@@ -1606,6 +1757,13 @@ def fmt_diff(d: dict) -> str:
             tag = c["severity"].upper() if c["severity"] == _D.REGRESSION else c["severity"]
             def _clip(v): return (str(v)[:57] + "…") if len(str(v)) > 58 else str(v)
             arrow = f"{_clip(c.get('old'))} → {_clip(c.get('new'))}"
+            if c["field"] == "origin_check":
+                # the address comes from the baseline file, which is not trusted
+                from w4f.scanner import sanitize_text
+                arrow = (f"{_clip(sanitize_text(c.get('address')))} "
+                         f"{c.get('old') or 'not checked'} → {c.get('new') or 'not checked'}")
+                if {c.get("old"), c.get("new")} & OC.SETTLED:
+                    arrow += "  (from this vantage)"
             if c.get("direction") == "improved":
                 arrow += "  (improved — verify)"
             lines.append("  " + _wrap(f"{tag:<11}{c['field']}: {arrow}",
@@ -1683,6 +1841,11 @@ def metrics_doc(results: list[dict], regressions: int | None = None) -> str:
     if edges:
         metric("w4f_edge", "Hosts by detected edge vendor.",
                [([("vendor", v)], c) for v, c in sorted(edges.items())])
+    checks = _check_counts(results)
+    if checks:
+        metric("w4f_origin_checks",
+               "Origin addresses by --check-origin state, as seen from this "
+               "scanner's vantage.", [([("state", s)], c) for s, c in checks.items()])
     if regressions is not None:
         metric("w4f_regressions",
                "Hosts whose protection regressed vs the baseline.", [([], regressions)])
@@ -1715,6 +1878,9 @@ th{color:#8b949e;font-weight:600}
 .foot{color:#8b949e;font-size:12px;margin-top:24px}
 code{background:#21262d;padding:1px 5px;border-radius:4px}
 """
+
+
+_CHECK_TAG = {OC.SERVES_SITE: " crit", OC.REFUSED: "", OC.UNREACHABLE: ""}
 
 
 def html_doc(results: list[dict], elapsed: float | None = None,
@@ -1764,6 +1930,11 @@ def html_doc(results: list[dict], elapsed: float | None = None,
         card("cdn unverified", hdr_unver, "warn" if hdr_unver else ""),
         card("errors", errors, "warn" if errors else ""),
     ])
+    check_counts = _check_counts(results)
+    if check_counts:
+        serving, unproven = (check_counts[s] for s in (OC.SERVES_SITE, OC.UNPROVEN))
+        cards += (card("origins serving", serving, "crit" if serving else "")
+                  + card("origins unproven", unproven, "warn" if unproven else ""))
 
     # Findings worth a human's eye, worst first.
     findings = []
@@ -1792,15 +1963,29 @@ def html_doc(results: list[dict], elapsed: float | None = None,
     table = ('<h2>All hosts</h2><table><tr><th>Host</th><th>Edge</th>'
              '<th>Exposure</th><th>Cert issuer</th></tr>' + "".join(rows) + "</table>")
 
+    checks_html = also = ""
+    if check_counts:
+        also = (" Origin checks (--check-origin) sent one further GET to each address "
+                "contacted, and describe what was seen from this vantage.")
+        checks_html = (
+            '<h2>Origin checks</h2><table><tr><th>Host</th><th>Address</th><th>Source</th>'
+            '<th>State</th><th>Detail</th></tr>'
+            + "".join(f'<tr><td>{esc(_hp(r))}</td><td>{esc(_check_where(c))}</td>'
+                      f'<td>{esc(_check_source(c))}</td>'
+                      f'<td><span class="tag{_CHECK_TAG.get(c.get("state"), " warn")}">'
+                      f'{esc(c.get("state"))}</span></td><td>{esc(_check_detail(c))}</td></tr>'
+                      for r in sorted(results, key=lambda x: x.get("hostport", ""))
+                      for c in _origin_checks(r)) + "</table>")
+
     took = f" · {elapsed:.1f}s" if elapsed is not None else ""
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>w4f report</title><style>{_HTML_CSS}</style></head><body><div class="wrap">'
             f'<h1>w4f report</h1><p class="sub">{n} hosts{took} · '
             f'passive edge / exposure scan · w4f {esc(tool_version) or ""}</p>'
-            f'<div class="cards">{cards}</div>{findings_html}{table}'
+            f'<div class="cards">{cards}</div>{findings_html}{checks_html}{table}'
             f'<p class="foot">Passive scan (DNS + one TLS handshake + one GET). '
-            f'Exposure and origin findings are leads to verify, not guarantees.</p>'
+            f'Exposure and origin findings are leads to verify, not guarantees.{also}</p>'
             f'</div></body></html>')
 
 
@@ -1808,11 +1993,13 @@ def _risk_sort_key(r: dict):
     exp = r.get("exposure") or {}
     score = 0
     if r.get("cert_mismatch") or exp.get("exposure") == "ORIGIN_EXPOSED" \
-            or exp.get("origin_candidates"):
+            or exp.get("origin_candidates") \
+            or OC.worst_state(_origin_checks(r)) == OC.SERVES_SITE:
         score = 0
     elif (exp.get("inconsistent") or r.get("block") or r.get("interception")
           or _attribution(r).get("header_mismatch")
-          or r.get("cert_health") == "expired" or r.get("cert_weak")):
+          or r.get("cert_health") == "expired" or r.get("cert_weak")
+          or OC.unsettled_declared(_origin_checks(r))):
         score = 1
     elif r.get("error") or (r.get("tls") or {}).get("mtls"):
         score = 2
@@ -1830,6 +2017,8 @@ def _finding_tags(r: dict) -> str:
         out.append('<span class="tag crit">ORIGIN-EXPOSED</span>')
     if exp.get("origin_candidates"):
         out.append(f'<span class="tag crit">ORIGIN-CAND {len(exp["origin_candidates"])}</span>')
+    if OC.unsettled_declared(_origin_checks(r)):
+        out.append('<span class="tag warn">ORIGIN-UNPROVEN</span>')
     if exp.get("inconsistent"):
         out.append('<span class="tag warn">INCONSISTENT</span>')
     if r.get("cert_mismatch"):
@@ -1882,4 +2071,7 @@ def _finding_detail(r: dict) -> str:
         return str(r.get("error"))[:120]
     if r.get("pin_caveat"):
         return str(r["pin_caveat"])
+    unproven = OC.unsettled_declared(_origin_checks(r))
+    if unproven:
+        return _check_summary(unproven)
     return ""

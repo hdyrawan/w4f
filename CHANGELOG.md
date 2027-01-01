@@ -5,6 +5,43 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [0.38.0] — 2027-01-01
+
+Adds an opt-in check that an origin refuses requests that skip its CDN or WAF.
+It was tested against local servers only, not yet against a live origin behind a
+real CDN. Try it on your own site before you let it gate a pipeline. Default scans
+stay passive.
+
+### Added
+- **`--check-origin`: test whether an origin serves your site without its edge.**
+  Opt-in and active, for systems you are authorised to test. It sends one ordinary
+  GET to each origin declared with `--known-origin HOST=ADDR` or
+  `--known-origins FILE`, and to a few suspect addresses from the target's own
+  DNS, then compares the answers with the one through the edge. Each address is
+  recorded as `serves-site`, `refused`, `unreachable`, `edge`, `unproven` or
+  `skipped`, with its evidence. `serves-site` turns a `PROTECTED` or
+  `EDGE_UNVERIFIED` host into `ORIGIN_EXPOSED`. No payloads, no redirects
+  followed, and no internal addresses unless the target itself is internal.
+- **`--fail-on origin-confirmed` and `origin-unlocked`.** The second fails unless
+  every declared origin was shown to refuse or be unreachable, missing results
+  included. Both need `--check-origin`; without it, naming them exits 2.
+- SARIF rules `w4f/origin-confirmed` and `w4f/origin-unproven`, the metric
+  `w4f_origin_checks`, and `--baseline` tracking for each checked address.
+
+### Changed
+- `--csv` has a new last column, `origin_check`. It is empty unless
+  `--check-origin` ran; earlier columns keep their positions.
+
+### Fixed
+- **The redirect guard missed some internal addresses:** IPv6 forms that carry an
+  internal IPv4 address (6to4), the old site-local range `fec0::/10`, and the cloud
+  host service at `168.63.129.16`. Its answer also no longer depends on the Python
+  version. IPv6 forms that carry a public IPv4 address (NAT64, 6to4,
+  Teredo, and the old `::a.b.c.d` form) are now allowed on every
+  version; some refused them before.
+- `docs/output.md` named the regression metric `w4f_regressions_total`. It is
+  `w4f_regressions`.
+
 ## [0.37.0] — 2027-01-01
 
 Hardening + correctness bundle: a ReDoS class and a Trojan-Source fix,

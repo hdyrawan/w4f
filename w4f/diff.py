@@ -10,6 +10,8 @@ matters; everything else is context.
 
 from __future__ import annotations
 
+from w4f import origincheck as OC
+
 # Change severities, worst first. A regression is a host that lost protection.
 REGRESSION = "regression"   # protection got weaker — the alert worth paging on
 CHANGE = "change"           # the edge or identity changed, neither better nor worse
@@ -51,6 +53,50 @@ def _spki(r: dict) -> str | None:
     return cert.get("spki_sha256") if isinstance(cert, dict) else None
 
 
+def _origin_states(r: dict) -> dict[str, str]:
+    """{address:port -> worst recorded state}. Skips anything malformed, since a
+    baseline is a file from anywhere."""
+    out: dict[str, str] = {}
+    checks = _exp_dict(r).get("origin_checks")
+    for c in checks if isinstance(checks, list) else []:
+        if not isinstance(c, dict) or c.get("state") not in OC.STATE_ORDER:
+            continue
+        name = str(c.get("address") or c.get("declared_as") or c.get("name") or "?")
+        key = (f"[{name}]" if ":" in name else name) + f":{c.get('port')}"
+        out[key] = min(out.get(key, c["state"]), c["state"], key=OC.STATE_ORDER.index)
+    return out
+
+
+def _origin_changes(old: dict, new: dict) -> list[dict]:
+    """Changes worth reporting per checked address. ``None`` is "not checked"."""
+    before, after = _origin_states(old), _origin_states(new)
+    out = []
+    for key in sorted(set(before) | set(after)):
+        o, n = before.get(key), after.get(key)
+        if n == OC.SERVES_SITE and o != n:
+            severity = REGRESSION
+        elif (o in OC.SETTLED and n not in OC.SETTLED) or (o == OC.SERVES_SITE and n != o):
+            severity = CHANGE               # a proof was lost, or an exposure closed
+        else:
+            continue
+        out.append({"field": "origin_check", "severity": severity,
+                    "address": key, "old": o, "new": n})
+    return out
+
+
+def _exposure_was_closed(old: dict, new: dict) -> bool:
+    """Did the new scan show that the exposure the old one PROVED is gone?
+
+    The passive view of such a host was PROTECTED all along, so PROTECTED alone
+    says nothing: every address that served the site must now be refused or
+    unreachable. Exposures found passively are judged by their state as before."""
+    if _exp_dict(old).get("confirmed_by") != "direct-check":
+        return True
+    after = _origin_states(new)
+    serving = [k for k, s in _origin_states(old).items() if s == OC.SERVES_SITE]
+    return bool(serving) and all(after.get(k) in OC.SETTLED for k in serving)
+
+
 def _host_changes(old: dict, new: dict) -> list[dict]:
     """The field-level changes between two scans of the same host."""
     out: list[dict] = []
@@ -81,7 +127,7 @@ def _host_changes(old: dict, new: dict) -> list[dict]:
         # delta — EITHER direction (DIRECT→EDGE_UNVERIFIED is a certainty gain, not
         # a protection gain, so it is NOT "improved"). Severity is unchanged, so the
         # regression count and CI exit code are untouched.
-        better = (n_exp == "PROTECTED" and n_rank < o_rank)
+        better = (n_exp == "PROTECTED" and n_rank < o_rank and _exposure_was_closed(old, new))
         direction = ("regressed" if worse else
                      "improved" if better else "lateral")
         out.append({"field": "exposure", "severity": REGRESSION if worse else CHANGE,
@@ -102,6 +148,8 @@ def _host_changes(old: dict, new: dict) -> list[dict]:
     for name in sorted(n for n in (n_oc - o_oc) if n is not None):
         out.append({"field": "origin_candidate", "severity": REGRESSION,
                     "old": None, "new": name})
+
+    out.extend(_origin_changes(old, new))
 
     # Newly demands / newly drops a client certificate.
     o_mtls, n_mtls = bool(old.get("mtls")), bool(new.get("mtls"))
