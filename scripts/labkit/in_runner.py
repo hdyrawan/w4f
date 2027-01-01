@@ -1,7 +1,7 @@
-"""Helpers that lab.py runs inside its own container, never on the host.
+"""Helpers that a lab runs inside its own container, never on the host.
 
-    in_runner.py certs                     print throwaway certificates as JSON
-    in_runner.py pending HOST PORT[,PORT]  print what does not answer yet, as JSON
+    in_runner.py certs NAME...                    print throwaway certificates as JSON
+    in_runner.py pending "URL..." HOST PORT[,PORT]  print what does not answer yet, as JSON
 """
 
 from __future__ import annotations
@@ -12,11 +12,9 @@ import json
 import socket
 import ssl
 import sys
+from urllib.parse import urlsplit
 
-SITE = "www.shop.test"
-
-
-def certs() -> dict[str, str]:
+def certs(names: list[str]) -> dict[str, str]:
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -34,14 +32,15 @@ def certs() -> dict[str, str]:
              .not_valid_after(now + datetime.timedelta(days=7))
              .add_extension(x509.BasicConstraints(ca=issuer is None, path_length=None), True))
         if san:
-            b = b.add_extension(x509.SubjectAlternativeName([x509.DNSName(san)]), False)
+            b = b.add_extension(x509.SubjectAlternativeName(
+                [x509.DNSName(n) for n in san]), False)
         return b.sign(issuer_key or key, hashes.SHA256()), key
 
     def pem(cert):
         return cert.public_bytes(serialization.Encoding.PEM).decode()
 
-    ca, ca_key = issue("origin lab CA")
-    leaf, leaf_key = issue(SITE, ca, ca_key, SITE)
+    ca, ca_key = issue("w4f lab CA")
+    leaf, leaf_key = issue(names[0], ca, ca_key, names)
     key = leaf_key.private_bytes(serialization.Encoding.PEM,
                                  serialization.PrivateFormat.PKCS8,
                                  serialization.NoEncryption()).decode()
@@ -49,8 +48,8 @@ def certs() -> dict[str, str]:
             "both.pem": pem(leaf) + key}
 
 
-def pending(pairs: list[str]) -> list[str]:
-    """Ports that refuse TCP, and the edge until its page really comes through."""
+def pending(urls: list[str], pairs: list[str]) -> list[str]:
+    """Ports that refuse TCP, then sites whose page does not come through yet."""
     out = []
     for host, ports in zip(pairs[::2], pairs[1::2]):
         for port in ports.split(","):
@@ -58,18 +57,20 @@ def pending(pairs: list[str]) -> list[str]:
                 socket.create_connection((host, int(port)), 2).close()
             except OSError as e:
                 out.append(f"{host}:{port} ({e})")
-    if not out:
+    for url in urls if not out else ():
+        u = urlsplit(url)
         try:
-            c = http.client.HTTPSConnection(SITE, timeout=5,
+            c = http.client.HTTPSConnection(u.hostname, u.port or 443, timeout=5,
                                             context=ssl._create_unverified_context())
-            c.request("GET", "/")
+            c.request("GET", u.path or "/")
             status = c.getresponse().status
             if status != 200:
-                out.append(f"https://{SITE}/ answered {status}")
-        except OSError as e:
-            out.append(f"https://{SITE}/ ({e})")
+                out.append(f"{url} answered {status}")
+        except (OSError, http.client.HTTPException) as e:
+            out.append(f"{url} ({e})")
     return out
 
 
 if __name__ == "__main__":
-    print(json.dumps(certs() if sys.argv[1] == "certs" else pending(sys.argv[2:])))
+    print(json.dumps(certs(sys.argv[2:]) if sys.argv[1] == "certs"
+                     else pending(sys.argv[2].split(), sys.argv[3:])))

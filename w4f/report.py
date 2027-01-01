@@ -12,6 +12,7 @@ import re
 from w4f import attribution as ATT
 from w4f import origincheck as OC
 from w4f.attribution import attribute
+from w4f.exposure import filter_codes
 from w4f.vendors import INTERESTING_HEADERS
 
 # ANSI
@@ -295,6 +296,27 @@ def _check_summary(checks: list[dict]) -> str:
     return "; ".join(f"{_check_where(c)} {c.get('state')} ({_check_reason(c)})" for c in checks)
 
 
+def _filter_text(r: dict) -> tuple[str, str] | None:
+    """(what was seen, what it does and does not mean) for a --verify refusal that
+    names no product."""
+    codes = filter_codes(r)
+    if not codes:
+        return None
+    return (f'an ordinary request for "/" got {codes[0]}, the --verify request got {codes[1]}',
+            "something probably filters requests, in front of this host or on it, possibly the "
+            "application itself; not identified, and this does not show how well it filters")
+
+
+def _with_filter(block: str, r: dict) -> str:
+    """Append the unnamed-filter finding. Like the origin checks, at the end, because
+    a block can end early on any attribution state."""
+    text = _filter_text(r)
+    if not text:
+        return block
+    return "\n".join([block, _row2("FILTER", _wrap(text[0], _YELLOW)),
+                      _row2("", _wrap(text[1], _DIM))])
+
+
 def _with_origin_checks(block: str, r: dict) -> str:
     """Append the origin checks to a finished per-host block.
 
@@ -320,7 +342,7 @@ def _with_origin_checks(block: str, r: dict) -> str:
 
 
 def fmt_block(r: dict) -> str:
-    return _with_origin_checks(_full_block(r), r)
+    return _with_origin_checks(_with_filter(_full_block(r), r), r)
 
 
 def _full_block(r: dict) -> str:
@@ -528,6 +550,8 @@ def _flag_tokens(r: dict) -> list[tuple[str, str]]:
         if blk.get("source") == "passive":
             tag += "!"
         out.append((tag, _CRIT))
+    if filter_codes(r):
+        out.append(("REQUEST-FILTER", _YELLOW))
     if r.get("error"):
         out.append((f"ERR {r['error']}".rstrip(), _CRIT))
     if r.get("interception"):
@@ -816,8 +840,8 @@ def _observed_rows(r: dict, indent: str = "    ") -> list[str]:
 
 
 def fmt_compact_block(r: dict) -> str:
-    """The triage block, followed by the origin checks if any ran."""
-    return _with_origin_checks(_compact_block(r), r)
+    """The triage block, followed by an unnamed filter and the origin checks, if any."""
+    return _with_origin_checks(_with_filter(_compact_block(r), r), r)
 
 
 def _compact_block(r: dict) -> str:
@@ -953,7 +977,7 @@ def needs_detail_block(r: dict) -> bool:
         return True
     exp = r.get("exposure") or {}
     if (exp.get("exposure") == "ORIGIN_EXPOSED" or exp.get("inconsistent")
-            or exp.get("origin_candidates") or _origin_checks(r)):
+            or exp.get("origin_candidates") or _origin_checks(r) or filter_codes(r)):
         return True
     if any((a.get("score") or 0) >= ATT.MEDIUM_AT
            for a in (att.get("alternatives") or [])):
@@ -1172,6 +1196,9 @@ def fmt_rollup(results: list[dict], elapsed: float | None = None) -> str:
         flag_bits.append(_wrap(f"mTLS {mtls}", _CRIT))
     if blocks:
         flag_bits.append(_wrap(f"BLOCK {blocks}", _CRIT))
+    filters = sum(1 for r in results if filter_codes(r))
+    if filters:
+        flag_bits.append(_wrap(f"REQUEST-FILTER {filters}", _YELLOW))
     if errors:
         flag_bits.append(_wrap(f"errors {errors}", _CRIT))
     if flag_bits:
@@ -1227,6 +1254,9 @@ def _fmt_md_block(r: dict) -> str:
     if _confirmed_exposure(r):
         lines.append(f"- **Exposure**: ORIGIN EXPOSED — {_md(r['exposure'].get('reason', ''))}")
     checks = _origin_checks(r)
+    text = _filter_text(r)
+    if text:
+        lines.append(f"- **Request filter** (--verify): {_md('; '.join(text))}")
     stopped = ((r.get("tls") or {}).get("http") or {}).get("redirect_stopped")
     if stopped:
         lines.append(f"- **Redirect not followed**: {_md(stopped)}")
@@ -1363,6 +1393,8 @@ CSV_HEADER = [
     "cert_weak",
     # appended — worst --check-origin state; empty when none ran
     "origin_check",
+    # appended — an unnamed filter shown by --verify, as "200->403"
+    "request_filter",
 ]
 
 
@@ -1433,6 +1465,7 @@ def csv_doc(results: list[dict]) -> str:
             r.get("cert_health", ""),
             "; ".join(r.get("cert_weak") or []),
             OC.worst_state(_origin_checks(r)) or "",
+            "->".join(filter_codes(r) or ()),
         ]])
     return buf.getvalue()
 
@@ -1535,6 +1568,9 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
         _checks = _origin_checks(r)
         if _checks:
             props["origin_checks"] = _checks
+        _filter = _filter_text(r)
+        if _filter:
+            props["request_filter"] = r["request_filter"]
 
         if _att.get("state") == ATT.STATE_INTERCEPTED:
             # the identity on the wire may be the middlebox's, so this must
@@ -1597,6 +1633,20 @@ def sarif_doc(results: list[dict], tool_version: str = "") -> str:
             }],
             "properties": props,
         })
+        if _filter:
+            _rule("w4f/request-filter", "request-filter",
+                  "something probably filters requests: an ordinary one was accepted and the "
+                  "--verify one refused. Not identified, and no measure of how well it "
+                  "filters", "note")
+            sarif_results.append({
+                "ruleId": "w4f/request-filter",
+                "level": "note",
+                "message": {"text": f"{host}: {'; '.join(_filter)}"},
+                "locations": [{"physicalLocation": {
+                    "artifactLocation": {"uri": _sarif_uri(host, r.get("port"))},
+                    "region": {"startLine": 1}}}],
+                "properties": props,
+            })
         _exp = r.get("exposure") or {}
         # Proven beats suspected: one exposure result per host, never both.
         _serving = [c for c in _checks if c.get("state") == OC.SERVES_SITE]
@@ -1861,6 +1911,11 @@ def metrics_doc(results: list[dict], regressions: int | None = None) -> str:
         metric("w4f_origin_checks",
                "Origin addresses by --check-origin state, as seen from this "
                "scanner's vantage.", [([("state", s)], c) for s, c in checks.items()])
+    filters = sum(1 for r in results if filter_codes(r))
+    if filters:
+        metric("w4f_request_filter",
+               "Hosts where --verify suggests that something unnamed filters requests.",
+               [([], filters)])
     if regressions is not None:
         metric("w4f_regressions",
                "Hosts whose protection regressed vs the baseline.", [([], regressions)])
@@ -2013,7 +2068,7 @@ def _risk_sort_key(r: dict):
         score = 0
     elif (exp.get("inconsistent") or r.get("block") or r.get("interception")
           or _attribution(r).get("header_mismatch")
-          or r.get("cert_health") == "expired" or r.get("cert_weak")
+          or r.get("cert_health") == "expired" or r.get("cert_weak") or filter_codes(r)
           or OC.unsettled_declared(_origin_checks(r))):
         score = 1
     elif r.get("error") or (r.get("tls") or {}).get("mtls"):
@@ -2053,6 +2108,8 @@ def _finding_tags(r: dict) -> str:
         out.append('<span class="tag">mTLS</span>')
     if r.get("block"):
         out.append('<span class="tag crit">BLOCK ' + _html.escape(str((r["block"] or {}).get("vendor", ""))) + '</span>')
+    if filter_codes(r):
+        out.append('<span class="tag warn">REQUEST-FILTER</span>')
     if r.get("interception"):
         out.append('<span class="tag crit">INTERCEPTED</span>')
     if r.get("pin_caveat"):
@@ -2091,4 +2148,4 @@ def _finding_detail(r: dict) -> str:
     unproven = OC.unsettled_declared(_origin_checks(r))
     if unproven:
         return _check_summary(unproven)
-    return ""
+    return "; ".join(_filter_text(r) or ())

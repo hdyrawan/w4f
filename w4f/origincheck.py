@@ -765,7 +765,8 @@ def apply(result: dict, checks: list[dict], reference: dict | None = None,
     """Record checks under ``exposure`` and promote the state if one proves it.
 
     Only ``serves-site`` changes the verdict, and only on a host said to have an
-    edge. DIRECT and UNKNOWN hosts keep their state: there is no edge to bypass.
+    edge. DIRECT and UNKNOWN hosts keep their state: there is no edge to bypass. Nor
+    is there a known one when --verify only showed that something probably filters requests.
     ``bypassed`` is False when the edge turned out to be the redirect target's.
     """
     exposure = result.get("exposure")
@@ -777,7 +778,8 @@ def apply(result: dict, checks: list[dict], reference: dict | None = None,
     serving = [c for c in checks if c.get("state") == SERVES_SITE]
     before = exposure.get("exposure")
     if (not serving or before not in (EXP.PROTECTED, EXP.EDGE_UNVERIFIED, EXP.ORIGIN_EXPOSED)
-            or (EXP._http_from_elsewhere(result) and not bypassed)):
+            or (EXP._http_from_elsewhere(result) and not bypassed)
+            or EXP.filter_is_all_we_know(result)):
         return
     exposure["passive_exposure"] = before
     exposure["confirmed_by"] = "direct-check"

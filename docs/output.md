@@ -78,6 +78,7 @@ These keys appear only when they apply, so read them with `.get()` in Python:
 | `error_class` | the host had an error |
 | `request_headers` | [`--header`](#request-headers---header) was used and an HTTP request was made: the names of the headers, not their values |
 | `block` | a block page was recognised. `source` is `passive`, or `verify` if `--verify` provoked it. `host` is set when a redirect led to the host that sent it |
+| `request_filter` | `--verify` was refused without naming a product, while an ordinary request was accepted. See [what `--verify` can say](#what---verify-can-say) |
 | `interception` | a TLS inspection device on the scanner's network answered |
 | `pin_caveat` | the certificate was not issued by a public CA, so the SPKI pin may be a gateway's rather than the host's |
 | `evidence_split` | a redirect led to another host, so the DNS and HTTP evidence describe different hosts |
@@ -211,13 +212,81 @@ anything extra unless [`--check-origin`](#origin-check---check-origin) is set.
 |---|---|
 | `PROTECTED` | a resolved IP is inside the detected edge's published range, **or** the edge returned its own block page (passive and not from a redirect to another host, or provoked by `--verify`) — a `confirmed_by` field records which |
 | `ORIGIN_EXPOSED` | the edge is claimed only by a fixed label such as `server: cloudflare`, or by a certificate that does not cover the host, **and** the address is a raw origin — the CDN/WAF may be bypassable. With `--check-origin`, also a host whose site was fetched around its edge (`confirmed_by` is `direct-check`) |
-| `EDGE_UNVERIFIED` | there is evidence of an edge, but the IP can't be confirmed as the edge's (the vendor publishes no ranges, the header contradicts them, the CDN handled the request but something else, such as a cloud load balancer, answers at the address, or the evidence is too weak to pick a vendor) — an honest unknown, not an accusation |
+| `EDGE_UNVERIFIED` | there is evidence of an edge, but the IP can't be confirmed as the edge's (the vendor publishes no ranges, the header contradicts them, the CDN handled the request but something else, such as a cloud load balancer, answers at the address, or the evidence is too weak to pick a vendor). Also a host where `--verify` showed [an unnamed filter](#what---verify-can-say) and nothing else. An honest unknown, not an accusation |
 | `DIRECT` | no edge was recognised; the host is reached directly |
 | `UNKNOWN` | not enough to say (no address, an error, or interception) |
 
+### What `--verify` can say
+
+`--verify` sends one attack-shaped request for `/`. There are three outcomes:
+
+1. **The answer is a block page that names a product.** It is recorded in `block`, and
+   the exposure can become `PROTECTED`.
+2. **The answer is a refusal that names nobody.** If an ordinary request for `/` was
+   accepted, w4f records `request_filter`: something probably filters requests. Web servers with
+   ModSecurity and the OWASP Core Rule Set answer like this, with the server's own 403
+   page. Nothing in that answer shows which product refused, so w4f names none.
+3. **Anything else.** w4f says nothing. That does not mean there is no WAF.
+
+```json
+"request_filter": {"source": "verify", "ordinary": "HTTP/1.1 200 OK", "probe": "HTTP/1.1 403 Forbidden"}
+```
+
+`ordinary` is `"redirect"` when `/` answered with a redirect.
+
+One comparison can't tell a WAF from an application that rejects odd input. So w4f
+speaks only when both answers are clear:
+
+| The `--verify` answer | Result | Why |
+|---|---|---|
+| 403, 406 or 501 | counts | the codes filters use to refuse. Older ModSecurity set-ups use 406 and 501 |
+| 401 | silent | asks for a login |
+| 400, 404, 405, 422 | silent | applications and servers give these for odd input |
+| 429 | silent | a rate limit counts requests, whatever they contain |
+| other 4xx and 5xx | silent | more often a fault or a busy server |
+| 2xx or 3xx | silent | it was accepted |
+| a reset, a timeout, or no clear answer | silent | a network fault looks the same |
+
+| The ordinary request | Result | Why |
+|---|---|---|
+| `/` ends in 2xx or 3xx | counts | it was accepted |
+| `/` redirects, also to another host, and that ends in 2xx or 3xx | counts | the scanned host accepted the request by answering with the redirect |
+| refused, failed, or a client certificate was demanded | silent | there is no accepted request to compare with |
+| `--path` is not `/`, or `--no-http` | silent | the two requests would differ in more than the query |
+
+It is also silent if something on your own network may be filtering (`interception` or
+`pin_caveat`).
+
+**What it means.** Something probably filters requests: in front of the host, on it, or the
+application itself. It is not identified. One refused request does not show how well
+it filters, or that other attacks are stopped. A server that refuses you for another
+reason at that moment, such as your address, looks the same.
+
+**What it changes.** `DIRECT` becomes `EDGE_UNVERIFIED`, with an empty `edge`, because
+protection was seen but not where it is. Every other state stays as it was. It is not
+treated as a known edge: `--origins` looks for no way around it, and an origin that
+`--check-origin` finds serving the site does not make the host `ORIGIN_EXPOSED`. That
+origin is still reported, and `--fail-on origin-confirmed` still fires. As with
+`DIRECT`, a host with a protected sibling is marked `inconsistent`, and `--baseline`
+counts losing a known edge as a regression.
+
+| Output | What it shows |
+|---|---|
+| console | the flag `REQUEST-FILTER` and a `FILTER` line |
+| `--md`, `--html` | the comparison and what it means |
+| `--csv` | the last column, `request_filter`, for example `200->403` |
+| `--sarif` | `w4f/request-filter`, level note |
+| `--metrics` | `w4f_request_filter`, only when a host has the finding |
+| `--fail-on` | no condition of its own, and `block` does not fire |
+
+**With `--baseline`, use the same options for both runs.** A filter that is gone
+(`EDGE_UNVERIFIED` to `DIRECT`) is a regression and exits 3. A run without `--verify`,
+or one where the request met a rate limit, looks the same and also exits 3. Named block
+pages behave like this too.
+
 `inconsistent` is set when a sibling under the same registrable domain is
-`PROTECTED` while this host is `ORIGIN_EXPOSED` or `DIRECT`; `protected_siblings`
-names a few of them.
+`PROTECTED` while this host is `ORIGIN_EXPOSED` or `DIRECT`, or only an unnamed `--verify` filter
+keeps it from `DIRECT`; `protected_siblings` names a few of them.
 
 `origin_candidates` records raw-origin IPs that bypass the edge, from two
 sources. **Always** (no flag needed), if a host's own A-record holds a real edge

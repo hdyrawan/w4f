@@ -2119,6 +2119,13 @@ def verify_block(host: str, port: int, timeout: float,
 
     Returns a dict {vendor, title, status} or None when nothing matches.
     """
+    return _verify_probe(host, port, timeout, headers)[0]
+
+
+def _verify_probe(host: str, port: int, timeout: float,
+                  headers: RH.RequestHeaders | None = None) -> tuple[dict | None, str]:
+    """(named block page or None, status line) for the --verify request. The status
+    is "" when no complete response head came back."""
     req = (
         f"GET /?q=%3Cscript%3Everify%28%29%3B%3C%2Fscript%3E&z=1%27%20OR%20%271%27%3D%271 HTTP/1.1\r\n"
         f"Host: {host_header(host, port)}\r\n"
@@ -2153,12 +2160,48 @@ def verify_block(host: str, port: int, timeout: float,
                 sock.close()
             except Exception:
                 pass
-        return None
+        return None, ""
 
     parsed = parse_http_response(data)
+    whole = b"\r\n\r\n" in data or b"\n\n" in data
     return match_block_page(
         parsed["title"], parsed["head_text"], parsed["body_text"], parsed["status"]
-    )
+    ), parsed["status"] if whole else ""
+
+
+# What a filter answers when it refuses a request. Servers and applications have
+# everyday reasons for the other 4xx and 5xx codes: a rate limit, a login, strict
+# parameter checking, a crash on odd input.
+_FILTER_STATUS = frozenset({403, 406, 501})
+
+
+def _status_code(status_line: str) -> int | None:
+    m = re.match(r"HTTP/[0-9.]+ +([0-9]{3})(?= |$)", status_line or "")
+    return int(m[1]) if m else None
+
+
+def request_filter(result: dict, http: dict | None, path: str, probe_status: str) -> dict | None:
+    """What --verify shows when the attack-shaped request is refused but no block
+    page names a product: that something probably filters requests. None when it shows less.
+
+    One comparison cannot tell a WAF from an application, so this is silent unless
+    both sides are clear. ``http`` is the ordinary response as received. Pure.
+    """
+    if path != "/":                     # the two requests must differ in the query only
+        return None
+    if (result.get("error") or result.get("mtls") or result.get("block")
+            # the filter may be on our own side of the connection
+            or result.get("interception") or result.get("pin_caveat")):
+        return None
+    http = http or {}
+    code = _status_code(http.get("status") or "")
+    if code is None or not 200 <= code < 400 or _status_code(probe_status) not in _FILTER_STATUS:
+        return None
+    # After a redirect the final answer may be another page or host. What "/" itself
+    # answered was the redirect, and that is acceptance too.
+    return {"source": "verify",
+            "ordinary": "redirect" if http.get("redirects") else http["status"],
+            "probe": probe_status}
 
 
 def ws_probe(host: str, port: int, path: str, timeout: float,
@@ -2453,7 +2496,7 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
             if _pw:
                 result["pin_caveat"] = _pw
         if verify:
-            blk = verify_block(host, port, timeout, **extra)
+            blk, probe_status = _verify_probe(host, port, timeout, **extra)
             if blk:
                 blk = _clean_block(blk, clean)
                 # A block page is the edge's OWN WAF page — the strongest
@@ -2469,6 +2512,12 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
                     result["interception"] = detect_interception(cert or {}, blk)
                 else:
                     result["block"] = blk
+            found = request_filter(result, tls.get("http"), path, probe_status)
+            if found:
+                # only the status lines are remote text, "verify" and "redirect" are ours
+                result["request_filter"] = {
+                    k: clean(v, "status")[:120] if v.startswith("HTTP/") else v
+                    for k, v in found.items()}
         if ws_path:
             result["ws"] = clean(ws_probe(host, port, ws_path, timeout, **extra))
         if grpc:

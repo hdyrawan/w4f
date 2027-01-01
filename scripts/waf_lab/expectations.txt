@@ -1,0 +1,15 @@
+# What w4f must say about each server, scanned without and with --verify.
+#
+#   server  passive|verify  finding  exposure  description
+#
+# A finding is "none", "filter:<ordinary>-><probe>" for an unnamed filter, or
+# "block:<product>:<status>" for a page that names one.
+
+plain       passive  none                 DIRECT           nginx without a WAF
+plain       verify   none                 DIRECT           nginx without a WAF
+crs-nginx   passive  none                 DIRECT           OWASP CRS, ModSecurity 3 in nginx
+crs-nginx   verify   filter:200->403      EDGE_UNVERIFIED  stock nginx 403 page
+crs-apache  passive  none                 DIRECT           OWASP CRS, ModSecurity 2 in Apache
+crs-apache  verify   filter:200->403      EDGE_UNVERIFIED  stock Apache 403 page
+bunkerweb   passive  none                 DIRECT           BunkerWeb hides its name
+bunkerweb   verify   block:bunkerweb:403  PROTECTED        its own 403 page

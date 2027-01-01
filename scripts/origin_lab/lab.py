@@ -25,38 +25,18 @@ Exit codes: 0 as expected, 1 a result differs, 2 the lab could not run.
 from __future__ import annotations
 
 import argparse
-import contextlib
 import json
 import pathlib
-import re
-import secrets
-import shutil
-import signal
-import subprocess
 import sys
-import tempfile
-import time
 from typing import NamedTuple
 
 HERE = pathlib.Path(__file__).resolve().parent
-ROOT = HERE.parent.parent
+sys.path.insert(0, str(HERE.parent))
+
+from labkit import (NGINX_IMAGE, RUNNER_IMAGE, Lab, LabError, Server,  # noqa: E402,F401
+                    guarded, log, page, report)
+
 SITE = "www.shop.test"
-LABEL = "w4f.origin-lab.run"
-WORKDIR_PREFIX = "w4f-origin-lab-"
-READY_SECONDS = 60
-
-RUNNER_IMAGE = ("python:3.12.16-slim@sha256:"
-                "df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76")
-NGINX_IMAGE = ("nginx:1.30.9-alpine@sha256:"
-               "83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce")
-
-
-class Server(NamedTuple):
-    image: str
-    config: str                 # file in servers/
-    target: str                 # where the image expects it
-    alias: str | None = None    # extra name on the lab network
-
 
 # In start order: the edge looks its origin up when it starts.
 SERVERS = {
@@ -72,15 +52,6 @@ SERVERS = {
                       "haproxy.cfg", "/usr/local/etc/haproxy/haproxy.cfg"),
     "edge": Server(NGINX_IMAGE, "edge.conf", "/etc/nginx/nginx.conf", SITE),
 }
-
-
-class LabError(Exception):
-    """The lab itself failed, which says nothing about w4f."""
-
-
-class Interrupted(BaseException):
-    def __init__(self, signum: int):
-        self.signum = signum
 
 
 # --- expectations and comparison (no Docker; see tests/test_origin_lab.py) ----
@@ -154,252 +125,39 @@ def _outcome(pair: tuple[str | None, str | None]) -> str:
     return f"{pair[0]}:{pair[1]}" if pair[1] else str(pair[0])
 
 
-# --- signals and Docker -------------------------------------------------------
-
-_shielded = False
-_pending: int | None = None
+def origins(lab: Lab, group: Group) -> str:
+    return "".join(f"{SITE} {lab.state['addresses'][c.server]}:{c.port}\n" for c in group.cases)
 
 
-def _on_signal(signum, _frame) -> None:
-    global _pending
-    if _shielded:
-        _pending = signum
-        return
-    raise Interrupted(signum)
+def start(lab: Lab, groups: dict[str, Group]) -> None:
+    ports: dict[str, list[int]] = {"edge": [443]}
+    for c in (c for g in groups.values() for c in g.cases):
+        if ("unreachable", None) not in c.accepted:
+            ports.setdefault(c.server, []).append(c.port)
+    lab.start(ports, [f"https://{SITE}/"],
+              {"www/index.html": page("shop"), "other/index.html": page("garden")}, log)
 
 
-@contextlib.contextmanager
-def shield():
-    """Hold signals back while something is created.
-
-    Killing the docker client half-way does not stop the daemon, so an object
-    could appear after the cleanup that should have removed it."""
-    global _shielded
-    was, _shielded = _shielded, True
-    try:
-        yield
-    finally:
-        _shielded = was
-    if _pending and not _shielded:
-        raise Interrupted(_pending)
-
-
-def docker(*args: str, check: bool = True, stdin: str | None = None,
-           timeout: float = 120) -> subprocess.CompletedProcess:
-    try:
-        # Its own session, so that Ctrl-C reaches this script alone.
-        p = subprocess.run(["docker", *args], input=stdin, capture_output=True, text=True,
-                           timeout=timeout, start_new_session=True)
-    except FileNotFoundError:
-        raise LabError("docker is not installed") from None
-    except subprocess.TimeoutExpired:
-        raise LabError(f"docker {args[0]} took longer than {timeout:.0f}s") from None
-    if check and p.returncode:
-        raise LabError(f"docker {' '.join(args[:2])} failed: {p.stderr.strip()[-2000:]}")
-    return p
-
-
-# --- the lab ------------------------------------------------------------------
-
-def _pages() -> dict[str, str]:
-    """Two sites of plain text, over 1 KB each and with no text in common."""
-    def page(word: str) -> str:
-        text = "\n".join(f"<p>{word} {i}: {word}{i * 7} {word}{i * 11} {word}{i * 13} "
-                         f"{word}{i * 17}</p>" for i in range(1, 80))
-        return (f"<!doctype html><html><head><title>{word}</title></head><body>\n{text}\n"
-                "</body></html>\n")
-    return {"www/index.html": page("shop"), "other/index.html": page("garden")}
-
-
-class Lab:
-    def __init__(self, state_file: pathlib.Path):
-        self.state_file = state_file
-        self.state: dict = {}
-
-    # state is saved before the thing it describes exists, so `down` can find the
-    # remains of an `up` that was killed outright
-    def _save(self, **changes) -> None:
-        self.state.update(changes)
-        tmp = self.state_file.with_name(self.state_file.name + ".tmp")
-        tmp.write_text(json.dumps(self.state, indent=2))
-        tmp.replace(self.state_file)
-
-    def load(self) -> "Lab":
-        try:
-            self.state = json.loads(self.state_file.read_text())
-            if not re.fullmatch(r"[0-9a-f]{12}", self.state["run"]):
-                raise ValueError("bad run id")
-        except (OSError, ValueError, KeyError, TypeError) as e:
-            raise LabError(f"cannot use state file {self.state_file}: {e}") from None
-        return self
-
-    @property
-    def label(self) -> str:
-        return f"{LABEL}={self.state['run']}"
-
-    def _start(self, name: str, image: str, *options: str, command=()) -> None:
-        with shield():
-            p = docker("run", "-d", "--pull=never", "--name",
-                       f"w4f-lab-{self.state['run']}-{name}", "--label", self.label,
-                       *options, image, *command)
-            self._save(containers={**self.state["containers"], name: p.stdout.strip()})
-
-    def in_runner(self, *command: str, **kw) -> subprocess.CompletedProcess:
-        return docker("exec", "-i", "-e", "PYTHONPATH=/src",
-                      self.state["containers"]["runner"], *command, **kw)
-
-    def start(self, cases: list[Case], log) -> None:
-        run = secrets.token_hex(6)
-        with shield():
-            try:                    # exclusive, so two starts can never share one file
-                self.state_file.touch(mode=0o600, exist_ok=False)
-            except FileExistsError:
-                raise LabError(f"{self.state_file} exists: run `down` first") from None
-            work = pathlib.Path(tempfile.mkdtemp(prefix=WORKDIR_PREFIX))
-            self._save(run=run, workdir=str(work), network=None, containers={}, addresses={})
-
-        for image in dict.fromkeys([RUNNER_IMAGE, *(s.image for s in SERVERS.values())]):
-            if docker("image", "inspect", image, check=False).returncode:
-                log(f"pulling {image.split('@')[0]}")
-                docker("pull", "-q", image, timeout=600)
-
-        log("preparing certificates")
-        # On the default bridge first, because pip needs the package index.
-        self._start("runner", RUNNER_IMAGE, "--init",
-                    "-e", "PYTHONDONTWRITEBYTECODE=1",
-                    "-v", f"{ROOT / 'w4f'}:/src/w4f:ro", "-v", f"{HERE}:/lab:ro",
-                    command=("sleep", "infinity"))
-        self.in_runner("pip", "install", "-q", "--root-user-action=ignore",
-                       "--disable-pip-version-check", "--no-deps", "--only-binary=:all:",
-                       "--require-hashes", "-r", "/lab/requirements.txt", timeout=300)
-        files = json.loads(self.in_runner("python", "/lab/in_runner.py", "certs").stdout)
-        files = {**{f"crt/{n}": text for n, text in files.items()}, **_pages()}
-        for name, text in files.items():
-            path = work / name
-            path.parent.mkdir(mode=0o755, exist_ok=True)
-            path.write_text(text)
-            # Servers drop root before reading. The parent directory is 0700, so
-            # other users of this machine still cannot get here.
-            path.parent.chmod(0o755)
-            path.chmod(0o644)
-
-        log("starting servers")
-        network = f"w4f-lab-{run}"
-        with shield():
-            p = docker("network", "create", "--internal", "--label", self.label, network)
-            self._save(network=p.stdout.strip())
-        docker("network", "connect", network, self.state["containers"]["runner"])
-        docker("network", "disconnect", "bridge", self.state["containers"]["runner"])
-        for name, s in SERVERS.items():
-            self._start(name, s.image, "--network", network,
-                        *(("--network-alias", s.alias) if s.alias else ()),
-                        "-v", f"{HERE / 'servers' / s.config}:{s.target}:ro",
-                        "-v", f"{work / 'crt'}:/crt:ro", "-v", f"{work / 'www'}:/www:ro",
-                        "-v", f"{work / 'other'}:/other:ro")
-        self._wait(cases, network)
-
-    def _inspect(self, name: str) -> dict:
-        return json.loads(docker("inspect", self.state["containers"][name]).stdout)[0]
-
-    def _wait(self, cases: list[Case], network: str) -> None:
-        deadline = time.monotonic() + READY_SECONDS
-        ports: dict[str, list[int]] = {"edge": [443]}
-        for c in cases:
-            if ("unreachable", None) not in c.accepted:
-                ports.setdefault(c.server, []).append(c.port)
-        missing = ["not checked yet"]
-        while time.monotonic() < deadline:
-            info = {name: self._inspect(name) for name in SERVERS}
-            dead = [n for n, i in info.items() if not i["State"]["Running"]]
-            if dead:
-                raise LabError(f"server did not stay up: {', '.join(dead)}\n{self._logs(dead)}")
-            addresses = {n: i["NetworkSettings"]["Networks"][network]["IPAddress"]
-                         for n, i in info.items()}
-            argv = [x for n, p in ports.items() for x in (addresses[n], ",".join(map(str, p)))]
-            missing = json.loads(self.in_runner("python", "/lab/in_runner.py", "pending",
-                                                *argv).stdout)
-            if not missing:
-                self._save(addresses=addresses)
-                return
-            time.sleep(0.5)
-        raise LabError(f"not ready after {READY_SECONDS}s: {'; '.join(missing)}\n"
-                       + self._logs(SERVERS))
-
-    def _logs(self, names) -> str:
-        out = []
-        for n in names:
-            p = docker("logs", "--tail", "40", self.state["containers"][n], check=False)
-            out.append(f"--- {n}\n{(p.stdout + p.stderr).strip()}")
-        return "\n".join(out)
-
-    def drop_runner(self) -> None:
-        with shield():
-            docker("rm", "-f", "-v", self.state["containers"]["runner"])
-            self._save(containers={n: i for n, i in self.state["containers"].items()
-                                   if n != "runner"})
-
-    def origins(self, group: Group) -> str:
-        return "".join(f"{SITE} {self.state['addresses'][c.server]}:{c.port}\n"
-                       for c in group.cases)
-
-    def stop(self) -> None:
-        """Remove this run's objects: what was recorded, and anything else that
-        carries its label. An object without that label is left alone."""
-        problems = []
-        for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            signal.signal(s, signal.SIG_IGN)        # a second Ctrl-C must not stop this
-        for kind, recorded, find, remove in (
-                ("container", list(self.state.get("containers", {}).values()),
-                 ("ps", "-aq", "--no-trunc"), ("rm", "-f", "-v")),
-                ("network", [self.state.get("network")],
-                 ("network", "ls", "-q", "--no-trunc"), ("network", "rm"))):
-            try:
-                labelled = docker(*find, "--filter", f"label={self.label}").stdout.split()
-                for i in labelled:
-                    p = docker(*remove, i, check=False)
-                    if p.returncode:
-                        problems.append(f"{kind} {i[:12]}: {p.stderr.strip()}")
-                for i in recorded:
-                    if i and i not in labelled and docker(
-                            kind, "inspect", i, check=False).returncode == 0:
-                        problems.append(f"{kind} {i[:12]} is recorded but does not carry "
-                                        f"the label {self.label}; left alone")
-            except LabError as e:
-                problems.append(str(e))
-        work = pathlib.Path(self.state.get("workdir", ""))
-        if problems:
-            raise LabError("cleanup incomplete, state kept in "
-                           f"{self.state_file}:\n" + "\n".join(problems))
-        self.state_file.unlink(missing_ok=True)
-        if work.name.startswith(WORKDIR_PREFIX) and work.is_dir() and not work.is_symlink():
-            shutil.rmtree(work)
-
-
-def check(lab: Lab, groups: dict[str, Group]) -> bool:
-    """Run w4f once for each gate of each group. True when all is as expected."""
-    good = True
+def check(lab: Lab, groups: dict[str, Group]):
+    """Run w4f once for each gate of each group. Yields groups for report()."""
     for name, group in groups.items():
         for gate, want in group.gates.items():
+            title = f"[{name}] --fail-on {gate}"
             p = lab.in_runner("python", "-m", "w4f", "--target", SITE, "--check-origin",
                               "--known-origins", "/dev/stdin", "--fail-on", gate,
                               "--quiet", "--json", "/dev/stdout",
-                              check=False, stdin=lab.origins(group), timeout=300)
+                              check=False, stdin=origins(lab, group), timeout=300)
             try:
                 checks = json.loads(p.stdout)[0]["exposure"]["origin_checks"]
             except (ValueError, LookupError):
-                print(f"FAIL  [{name}] no usable output from w4f (exit {p.returncode})\n"
-                      f"{p.stderr.strip()}")
-                good = False
+                yield title, [(False, f"no usable output from w4f (exit {p.returncode})\n"
+                                      f"{p.stderr.strip()}")]
                 continue
             lines = compare(group.cases, checks, lab.state["addresses"])
             lines.append((p.returncode == want,
                           f"exit code {p.returncode} with --fail-on {gate}"
                           + ("" if p.returncode == want else f", wanted {want}")))
-            print(f"[{name}] --fail-on {gate}")
-            for ok, line in lines:
-                print("  ok  " if ok else "  FAIL", line)
-                good = good and ok
-    return good
+            yield title, lines
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -415,19 +173,9 @@ def main(argv: list[str] | None = None) -> int:
         if name == "origins":
             p.add_argument("group")
     args = ap.parse_args(argv)
-    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        signal.signal(s, _on_signal)
 
-    sys.stdout.reconfigure(line_buffering=True)     # keep both streams in order in CI
-
-    def log(text: str) -> None:
-        print(text, file=sys.stderr, flush=True)
-
-    lab = None
-    keep = code = 0
-    try:
+    def work(session) -> int:
         groups = parse_expectations((HERE / "expectations.txt").read_text())
-        cases = [c for g in groups.values() for c in g.cases]
         if args.command in ("down", "address", "origins"):
             existing = Lab(args.state).load()
             if args.command == "down":
@@ -439,39 +187,21 @@ def main(argv: list[str] | None = None) -> int:
             elif args.group not in groups:
                 raise LabError(f"no group {args.group!r}; there is {', '.join(groups)}")
             else:
-                print(existing.origins(groups[args.group]), end="")
+                print(origins(existing, groups[args.group]), end="")
             return 0
         if args.command == "up":
-            if args.state.exists():
-                raise LabError(f"{args.state} exists: run `down` first")
-            state_file = args.state
-        else:
-            state_file = pathlib.Path(tempfile.gettempdir(),
-                                      f"{WORKDIR_PREFIX}{secrets.token_hex(6)}.json")
-            log(f"if this is killed outright: lab.py down --state {state_file}")
-        lab = Lab(state_file)
-        lab.start(cases, log)
-        if args.command == "up":
+            session.lab = lab = Lab(args.state, HERE, SERVERS)
+            start(lab, groups)
             lab.drop_runner()
-            keep = 1
-            log(f"ready; remove with: lab.py down --state {state_file}")
-        else:
-            code = 0 if check(lab, groups) else 1
-            print("origin lab: " + ("all as expected" if code == 0 else "results differ"))
-    except LabError as e:
-        log(f"origin lab error: {e}")
-        code = 2
-    except Interrupted as e:
-        log(f"interrupted by {signal.Signals(e.signum).name}, cleaning up")
-        code, keep = 128 + e.signum, 0
-    finally:
-        if lab and lab.state and not keep:
-            try:
-                lab.stop()
-            except LabError as e:
-                log(f"origin lab error: {e}")
-                code = code or 2
-    return code
+            session.keep = True
+            log(f"ready; remove with: lab.py down --state {args.state}")
+            return 0
+        lab = session.temporary("lab.py", here=HERE, servers=SERVERS)
+        start(lab, groups)
+        good = report(check(lab, groups))
+        print("origin lab: " + ("all as expected" if good else "results differ"))
+        return 0 if good else 1
+    return guarded("origin lab", work)
 
 
 if __name__ == "__main__":

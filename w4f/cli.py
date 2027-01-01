@@ -300,7 +300,7 @@ def _risk_rank(r: dict) -> int:
     checks = exp.get("origin_checks") or []
     if OC.worst_state(checks) == OC.SERVES_SITE:
         return 0
-    if r.get("block") or OC.unsettled_declared(checks):
+    if r.get("block") or r.get("request_filter") or OC.unsettled_declared(checks):
         return 1
     if (r.get("tls") or {}).get("mtls"):
         return 2
@@ -548,7 +548,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--verify", action="store_true",
                     help="OPT-IN active probe: send one benign <script> query and "
                          "report the WAF block page (catches silent WAFs like "
-                         "FortiWeb/F5-ASM that passive scanning cannot see)")
+                         "FortiWeb/F5-ASM that passive scanning cannot see). If it is "
+                         "refused without naming a product, and / is accepted, the "
+                         "report says that something probably filters requests")
     ap.add_argument("--ws", metavar="PATH", default=None,
                     help="OPT-IN WebSocket upgrade probe: request an upgrade at "
                          "PATH (default /) and report whether the edge answers "

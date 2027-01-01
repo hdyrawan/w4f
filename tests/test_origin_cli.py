@@ -452,7 +452,7 @@ def test_rollup_counts_checks_only_when_some_ran(world):
 
 def test_csv_column_is_last_and_holds_the_worst_state(mixed):
     rows = list(csv.reader(mixed.text("csv").splitlines()))
-    assert rows[0][-1] == "origin_check" and rows[1][-1] == "serves-site"
+    assert rows[0][-2] == "origin_check" and rows[1][-2] == "serves-site"
 
 
 def test_metrics_count_every_state(mixed):
