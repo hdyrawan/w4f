@@ -1,0 +1,40 @@
+# What w4f must report for each origin in the lab.
+#
+#   [group] gate=exit-code ...     one w4f run per gate, over the group's origins
+#   server port state[:refusal-basis][|state[:basis]] description
+#
+# A host may declare at most 16 origins, so there are groups, each made of origins
+# that lead to the same gate results. An alternative after "|" needs a comment
+# saying why both answers are right.
+#
+# Not here: HAProxy's "silent-drop". It hides the close from the client with TCP
+# tricks (TCP_REPAIR, or a low TTL on the reset) that depend on the container's
+# privileges and on the number of hops, so what the client sees is not the same
+# everywhere.
+
+[closed] origin-unlocked=0 origin-confirmed=0
+nginx   8442 refused:client-certificate  nginx ssl_verify_client, TLS 1.3 (400 page)
+nginx   8449 refused:client-certificate  nginx ssl_verify_client, TLS 1.2 (400 page)
+nginx   8443 refused:http-status         nginx deny all
+nginx   8446 refused:http-status         nginx, secret header missing
+nginx   8444 refused:connection-closed   nginx return 444
+nginx   8445 refused:sni-rejected        nginx ssl_reject_handshake
+httpd   8452 refused:client-certificate  Apache SSLVerifyClient require (TLS alert)
+httpd   8453 refused:http-status         Apache Require ip
+caddy   8462 refused:client-certificate  Caddy client_auth (TLS alert)
+caddy   8463 refused:connection-closed   Caddy abort
+haproxy 8471 refused:client-certificate  HAProxy verify required (TLS alert)
+haproxy 8472 refused:http-status         HAProxy http-request deny
+haproxy 8473 refused:connection-closed   HAProxy http-request reject
+nginx   8499 unreachable                 nothing listens on this port
+
+[open] origin-unlocked=4 origin-confirmed=4
+nginx   8441 serves-site                 nginx, open
+nginx   8448 serves-site                 nginx, page with a per-request nonce
+httpd   8451 serves-site                 Apache, open
+caddy   8461 serves-site                 Caddy, open
+haproxy 8475 serves-site                 HAProxy, open
+
+[unsettled] origin-unlocked=4 origin-confirmed=0
+nginx   8447 unproven                    nginx, a different site
+edge    8440 edge                        answers with the edge's own headers
