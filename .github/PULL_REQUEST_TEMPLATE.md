@@ -12,7 +12,7 @@
 - [ ] `python -m pytest` passes and `python scripts/benchmark.py` still reports **0.0%** false-positive rate.
 - [ ] No **target names, host lists, scan results, or real customer hostnames** anywhere — code, tests, comments, commit messages (this repo is code-only; use `example.com` or documentation ranges `203.0.113.0/24`, `2001:db8::/32`).
 - [ ] No new **hard dependency** (`cryptography` and `dnspython` stay optional; the tool must still run without them).
-- [ ] Stays **passive** — no attack payloads or active WAF-triggering in the default path; the single opt-in `--verify` probe is not weakened or bypassed.
+- [ ] Stays **passive** — no attack payloads or active WAF-triggering in the default path; the active checks (`--verify`, `--check-origin`, `--ws`, `--grpc`) stay opt-in and are not weakened or bypassed.
 
 ### For a new or edited signature
 

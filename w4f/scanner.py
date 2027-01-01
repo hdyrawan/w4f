@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import errno
+import hashlib
 import ipaddress
 import logging
 import re
 import socket
 import ssl
+import time
 from datetime import datetime, timezone
 
 from w4f.attribution import attribute
@@ -78,6 +80,20 @@ def host_header(host: str, port: int) -> str:
     """Host header value: bracket IPv6, append a non-default port."""
     h = f"[{host}]" if ":" in host else host
     return h if port == 443 else f"{h}:{port}"
+
+
+def wire_host(host: str) -> str:
+    """The form of a target's name that belongs in SNI and Host.
+
+    No trailing dot: it is DNS notation, and a strict server rejects a name that
+    carries it. Non-ASCII names in IDNA form, as the ssl module sends in SNI."""
+    h = host.rstrip(".")
+    if h.isascii():
+        return h
+    try:
+        return h.encode("idna").decode("ascii")
+    except UnicodeError:
+        return h
 
 
 _INTERNAL_REDIRECT = "redirect to internal address refused"
@@ -290,7 +306,19 @@ def _query_https_rr(host: str) -> dict | None:
     return out
 
 
-def resolve(host: str) -> dict:
+# A family that answered "there is none". Any other failure is not an answer.
+_NO_SUCH_ADDRESS = ("dns-nxdomain", "dns-noanswer")
+
+
+def _family_error(exc: Exception) -> str | None:
+    """Error class when a lookup did not establish whether addresses exist."""
+    if getattr(exc, "errno", None) == getattr(socket, "EAI_ADDRFAMILY", "absent"):
+        return None                        # glibc: the name exists, this family does not
+    cls = _dns_error_class(exc)
+    return None if cls in _NO_SUCH_ADDRESS else cls
+
+
+def resolve(host: str, per_family: bool = False) -> dict:
     """A+AAAA with PTR, and the CNAME chain. Never raises.
 
     On total DNS failure the returned dict carries ``dns_error`` (a class
@@ -298,12 +326,18 @@ def resolve(host: str) -> dict:
     distinguish NXDOMAIN from no-answer (the classic apex-has-only-www
     case) from a resolver timeout — without collapsing them into one
     blanket message.
+
+    ``family_errors`` (``{"AAAA": "dns-timeout"}``) is set when one address
+    family could not be looked up, so ``ips`` may be incomplete. Without
+    dnspython that takes ``per_family``, which asks for A and AAAA in separate
+    calls: a combined getaddrinfo() succeeds as soon as either one does.
     """
     # ptr is kept as a flat list (every consumer still reads it); ptr_by_ip maps
     # each address to its OWN reverse DNS, so exposure can attribute a raw-origin
     # PTR to the specific IP it belongs to instead of to the name as a whole.
     out: dict = {"cname": [], "ips": [], "ptr": [], "ptr_by_ip": {}}
     dns_fail: Exception | None = None
+    family_errors: dict[str, str] = {}
     try:
         ip_obj = ipaddress.ip_address(host)
     except ValueError:
@@ -369,6 +403,8 @@ def resolve(host: str) -> dict:
             except Exception as e:
                 log.debug("%s lookup failed for %s: %s", qtype, host, e)
                 dns_fail = e
+                if _family_error(e):
+                    family_errors[qtype] = _family_error(e)
         for ip in out["ips"]:
             try:
                 rev = _DNS.reversename.from_address(ip)
@@ -389,15 +425,18 @@ def resolve(host: str) -> dict:
             if https:
                 out["https"] = https
     else:
-        try:
-            infos = socket.getaddrinfo(host, None)
-            for info in infos:
-                ip = info[4][0]
-                if ip not in out["ips"]:
-                    out["ips"].append(str(ip))
-        except Exception as e:
-            log.debug("getaddrinfo failed for %s: %s", host, e)
-            dns_fail = e
+        for qtype, args in ((("A", (socket.AF_INET,)), ("AAAA", (socket.AF_INET6,)))
+                            if per_family else (("", ()),)):
+            try:
+                for info in socket.getaddrinfo(host, None, *args):
+                    ip = info[4][0]
+                    if ip not in out["ips"]:
+                        out["ips"].append(str(ip))
+            except Exception as e:
+                log.debug("getaddrinfo failed for %s: %s", host, e)
+                dns_fail = e
+                if qtype and _family_error(e):
+                    family_errors[qtype] = _family_error(e)
         # Without dnspython there is no PTR at all otherwise, silently disabling
         # every ptr signature (the raw-origin detectors: aws-ec2/ovh/hetzner/
         # linode/vultr/scaleway/contabo/leaseweb) AND the origin-PTR exposure
@@ -417,6 +456,8 @@ def resolve(host: str) -> dict:
                 except ValueError:
                     key = ip
                 out["ptr_by_ip"][key] = [name]
+    if family_errors:
+        out["family_errors"] = family_errors
     if not out["ips"]:
         out["dns_error"] = _dns_error_class(dns_fail)
         out["dns_error_detail"] = str(dns_fail or "")
@@ -863,6 +904,41 @@ def _is_blocking_status(data: bytes) -> bool:
     return status_is_blocking(data.split(b"\r\n", 1)[0].decode("latin-1", "replace"))
 
 
+# Spelled out instead of asking ipaddress for is_global / is_private: their
+# answers differ between Python releases, and a guard must not.
+_INTERNAL_V4 = tuple(ipaddress.ip_network(n) for n in (
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+    "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24", "192.168.0.0/16", "198.18.0.0/15",
+    "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4",
+    "168.63.129.16/32",         # a cloud platform's host service, on a public address
+))
+# Global unicast is 2000::/3. Everything outside it (loopback, link-local,
+# site-local, unique-local, multicast, unassigned) is internal, and so are these.
+_GLOBAL_V6 = ipaddress.ip_network("2000::/3")
+_INTERNAL_V6 = tuple(ipaddress.ip_network(n) for n in (
+    "2001::/23", "2001:db8::/32", "3fff::/20"))
+
+
+def _embedded_ipv4(ip) -> list:
+    """IPv4 addresses an IPv6 address stands for, if it is a transition form.
+
+    A packet to one of these ends up at the IPv4 address inside it, so that is
+    the address to judge. Teredo carries two: its server and the client."""
+    if ip.version == 4:
+        return []
+    n = int(ip)
+    low = n & 0xFFFFFFFF
+    if n >> 32 in (0, 0xFFFF, 0x0064FF9B << 64) and n > 1:
+        found = [low]                                # compatible, mapped, NAT64
+    elif n >> 112 == 0x2002:
+        found = [(n >> 80) & 0xFFFFFFFF]             # 6to4
+    elif n >> 96 == 0x20010000:
+        found = [(n >> 64) & 0xFFFFFFFF, low ^ 0xFFFFFFFF]
+    else:
+        return []
+    return [ipaddress.IPv4Address(v) for v in found]
+
+
 def _is_internal_literal(h: str) -> bool:
     """True for localhost or a private/loopback/link-local/reserved IP literal.
 
@@ -883,12 +959,10 @@ def _is_internal_literal(h: str) -> bool:
             ip = ipaddress.ip_address(socket.inet_aton(bare))
         except (OSError, ValueError, UnicodeError):
             return False
-    ip = getattr(ip, "ipv4_mapped", None) or ip
-    # not is_global also covers shared address space (100.64.0.0/10: carrier NAT,
-    # overlay VPNs, cloud metadata), which is_private does not
-    return (ip.is_private or ip.is_loopback or ip.is_link_local
-            or ip.is_reserved or ip.is_multicast or ip.is_unspecified
-            or not ip.is_global)
+    v4 = [ip] if ip.version == 4 else _embedded_ipv4(ip)
+    if v4:
+        return any(a in net for a in v4 for net in _INTERNAL_V4)
+    return ip not in _GLOBAL_V6 or any(ip in net for net in _INTERNAL_V6)
 
 
 def _host_resolves_internal(h: str) -> bool:
@@ -1069,6 +1143,380 @@ def http_get(host: str, port: int, path: str, timeout: float,
     result["redirects"] = redirects
     result["final_host"] = probed_host
     return result
+
+
+# --- direct origin fetch (--check-origin only) --------------------------------
+#
+# Deliberately not http_get(): that one resolves the name itself, follows
+# redirects and drops a 200 body. Here the address is fixed by the caller, one
+# GET is sent, and nothing it returns can steer a second one.
+
+ORIGIN_BODY_MAX = 65536             # decoded body bytes kept for comparison
+_ORIGIN_HEAD_MAX = 65536
+# Raw bytes per response. Above the body cap because chunk framing costs bytes
+# too: one-byte chunks need six raw bytes for each body byte.
+_ORIGIN_RAW_MAX = 8 * ORIGIN_BODY_MAX
+_MAX_INTERIM_RESPONSES = 5          # 100/103 heads tolerated before the real one
+
+# Documentation addresses (RFC 5737, RFC 3849): never assigned, so nothing may
+# answer there. One per family, since the two can take different paths out.
+EGRESS_CONTROL_ADDRESS = "192.0.2.1"
+EGRESS_CONTROL_ADDRESS_V6 = "2001:db8::1"
+
+
+def _time_left(deadline: float) -> float:
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise socket.timeout("deadline exceeded")
+    return left
+
+
+def _fetch_error_kind(e: BaseException) -> str:
+    """Stable class of a failed direct fetch, so no caller parses error text.
+
+    The two alerts are the only handshake failures that say *why* the server
+    refused; every other TLS error stays the generic ``tls-failure``.
+    """
+    if isinstance(e, ssl.SSLCertVerificationError):
+        return "cert-verify"
+    if isinstance(e, ssl.SSLError):
+        # `reason` is None when Python's table predates the OpenSSL build
+        text = f"{e.reason or ''} {e}".upper().replace(" ", "_")
+        if "ALERT_CERTIFICATE_REQUIRED" in text:
+            return "client-cert-required"
+        if "UNRECOGNIZED_NAME" in text:
+            return "sni-rejected"
+        if isinstance(e, (ssl.SSLEOFError, ssl.SSLZeroReturnError)) or "UNEXPECTED_EOF" in text:
+            return "closed"
+        return "tls-failure"
+    if isinstance(e, socket.timeout):
+        return "timeout"
+    if isinstance(e, ConnectionRefusedError):
+        return "refused"
+    if isinstance(e, ConnectionError):
+        return "closed"
+    if getattr(e, "errno", None) in (errno.ENETUNREACH, errno.EHOSTUNREACH,
+                                     errno.EADDRNOTAVAIL, errno.EAFNOSUPPORT):
+        return "network-unreachable"
+    if isinstance(e, ValueError):
+        return "malformed"
+    return "other"
+
+
+class _DeadlineReader:
+    """Buffered reads from a TLS socket under one deadline and one byte budget.
+
+    The time left is recomputed before every read, so a server sending one byte
+    at a time cannot restart the clock."""
+
+    def __init__(self, ts: ssl.SSLSocket, deadline: float):
+        self.ts, self.deadline = ts, deadline
+        self.buf = bytearray()
+        self.received = 0
+
+    def fill(self) -> bool:
+        """Read more; False on a clean close. Raises on anything else."""
+        if self.received >= _ORIGIN_RAW_MAX:
+            raise ValueError("response exceeds the raw size limit")
+        self.ts.settimeout(_time_left(self.deadline))
+        chunk = self.ts.recv(8192)
+        self.received += len(chunk)
+        self.buf += chunk
+        return bool(chunk)
+
+    def line(self, limit: int) -> bytes | None:
+        """Next line without its ending, or None when the stream ends first."""
+        scanned = 0
+        while True:
+            i = self.buf.find(b"\n", scanned)
+            if 0 <= i <= limit:
+                line = bytes(self.buf[:i])
+                del self.buf[:i + 1]
+                return line.rstrip(b"\r")
+            if len(self.buf) > limit:
+                raise ValueError("line too long")
+            scanned = len(self.buf)
+            if not self.fill():
+                return None
+
+    def move(self, n: int, into: bytearray) -> bool:
+        """Append exactly ``n`` bytes to ``into``; False if the stream ends first."""
+        while n > 0:
+            if not self.buf and not self.fill():
+                return False
+            part = self.buf[:n]
+            del self.buf[:len(part)]
+            into += part
+            n -= len(part)
+        return True
+
+
+def _read_response_head(reader: _DeadlineReader) -> bytes | None:
+    """Final response head, past any 1xx. None when the peer closed first."""
+    for _ in range(_MAX_INTERIM_RESPONSES + 1):
+        lines: list[bytes] = []
+        size = 0
+        while True:
+            line = reader.line(_ORIGIN_HEAD_MAX)
+            if line is None:
+                return None
+            if not lines and not re.match(rb"HTTP/[0-9](?:\.[0-9])? +[0-9]{3}(?: |$)", line):
+                raise ValueError("not an HTTP response")
+            if not line:
+                break
+            lines.append(line)
+            size += len(line) + 2
+            if size > _ORIGIN_HEAD_MAX:
+                raise ValueError("response head too large")
+        code = lines[0].split()[1]
+        if not code.startswith(b"1") or code == b"101":
+            return b"\r\n".join(lines)
+    raise ValueError("too many interim responses")
+
+
+def _read_response_body(reader: _DeadlineReader, code: int, headers: dict,
+                        body: bytearray) -> tuple[bool, bool]:
+    """Decode the body into ``body`` up to the cap. Returns (complete, capped).
+
+    ``body`` is filled in place so that whatever arrived before an exception
+    survives it. Complete means the framing said so: a length reached, a final
+    chunk, or a clean TLS close. Anything else may be a truncated page.
+    """
+    def room() -> int:
+        return ORIGIN_BODY_MAX - len(body)
+
+    if code in (204, 304):
+        return True, False
+    coding = headers.get("transfer-encoding", "").strip().lower()
+    if coding == "chunked":
+        while True:
+            line = reader.line(1024)
+            if line is None:
+                return False, False
+            token = line.split(b";", 1)[0].strip()
+            if not re.fullmatch(rb"[0-9A-Fa-f]{1,16}", token):
+                raise ValueError("bad chunk size")
+            size = int(token, 16)
+            if size == 0:
+                return True, False
+            if size > room():
+                return False, reader.move(room(), body)
+            if not reader.move(size, body):
+                return False, False
+            if reader.line(2) != b"":
+                raise ValueError("bad chunk ending")
+    if coding and coding != "identity":
+        reader.move(room(), body)           # still encoded: never called complete
+        return False, False
+    if "content-length" in headers:
+        lengths = {v.strip() for v in headers["content-length"].split(",")}
+        value = lengths.pop()
+        if lengths or not re.fullmatch(r"[0-9]{1,18}", value):
+            raise ValueError("bad content-length")
+        if int(value) > room():
+            return False, reader.move(room(), body)
+        return reader.move(int(value), body), False
+    if not reader.move(room(), body):
+        return True, False
+    more = bool(reader.buf) or reader.fill()
+    return not more, more
+
+
+def _cert_from_stdlib(peer: dict) -> dict:
+    """The fields of :func:`_parse_cert` that ``getpeercert()`` can supply.
+
+    Only a verified handshake yields any. ``publicly_issued`` stays None: the
+    marks it stands for are not readable this way."""
+    def _name(rdns) -> str:
+        return ", ".join(f"{k}={sanitize_text(v)}" for rdn in rdns or () for k, v in rdn)
+
+    def _org(rdns) -> str:
+        return ", ".join(sanitize_text(v) for rdn in rdns or () for k, v in rdn
+                         if k == "organizationName")
+
+    return {
+        "publicly_issued": None,
+        "subject": _name(peer.get("subject")) or "(empty)",
+        "issuer": _name(peer.get("issuer")) or "(empty)",
+        "issuer_org": _org(peer.get("issuer")),
+        "subject_org": _org(peer.get("subject")),
+        "san": sanitize_text(", ".join(v for k, v in peer.get("subjectAltName") or ()
+                                       if k == "DNS")),
+    }
+
+
+def _html_title(body: bytes) -> str:
+    """First <title>, by plain searches: the regex in parse_http_response
+    backtracks quadratically over a 64 KB body of unclosed tags."""
+    low = body.lower()
+    start = low.find(b"<title")
+    opened = low.find(b">", start) if start >= 0 else -1
+    end = low.find(b"</title", opened) if opened >= 0 else -1
+    if end < 0:
+        return ""
+    text = body[opened + 1:min(end, opened + 301)].decode("latin-1")
+    return sanitize_text(" ".join(text.split()))
+
+
+def fetch_at(host: str, port: int, addr: str, addr_port: int, path: str = "/",
+             timeout: float = 8.0, verify_first: bool = True,
+             allow_internal: bool = False) -> dict:
+    """One GET for ``https://host:port``+``path``, sent to ``addr:addr_port``.
+
+    SNI and Host are the target's own (see :func:`wire_host`); only the address differs from what DNS
+    would give. ``timeout`` is the budget for the WHOLE exchange: connect, both
+    handshakes when the certificate does not verify, and the read. Redirects are
+    returned, never followed. Never raises.
+
+    ``phase`` is how far it got: ``connect``, ``tls`` (the address answered TCP),
+    ``request`` (TLS is up, no response head yet) or ``done``. ``error_kind`` is
+    set whenever the phase is not ``done`` (see :func:`_fetch_error_kind`, plus
+    ``bad-address``, ``internal-refused`` and ``reconnect-failed``). A body that
+    fails part-way is still ``done``, with ``body_error`` set.
+
+    ``body`` holds raw bytes for comparison. It must not reach a result tree.
+    """
+    out: dict = {
+        "address": addr, "port": addr_port, "phase": "connect",
+        "error_kind": None, "error": "", "tls_version": None,
+        "leaf_sha256": None, "chain_verified": None, "cert": None,
+        "status": "", "status_code": None, "headers": {}, "set-cookie-list": [],
+        "title": "", "head_text": "", "bytes_received": 0,
+        "body": b"", "body_complete": False, "body_capped": False, "body_error": None,
+    }
+    host = wire_host(host)
+    deadline = time.monotonic() + timeout
+
+    def fail(e: BaseException | str, kind: str | None = None) -> dict:
+        out["error"] = sanitize_text(e)[:300]
+        out["error_kind"] = kind or (_fetch_error_kind(e) if isinstance(e, BaseException)
+                                     else "other")
+        return out
+
+    try:
+        ipaddress.ip_address(addr)          # a name would be resolved behind our back
+    except ValueError:
+        return fail("not an IP address", "bad-address")
+    if not allow_internal and _is_internal_literal(addr):
+        return fail("internal address refused", "internal-refused")
+
+    def dial() -> socket.socket:
+        # Half the budget first: a lost SYN is retried once, a refusal is not.
+        try:
+            return _connect((addr, addr_port), timeout=_time_left(deadline) / 2,
+                            public_only=not allow_internal)
+        except socket.timeout:
+            return _connect((addr, addr_port), timeout=_time_left(deadline),
+                            public_only=not allow_internal)
+
+    ts = None
+    for verify in ((True, False) if verify_first else (False,)):
+        try:
+            sock = dial()
+        except Exception as e:
+            # A second dial that fails does not make the address unreachable:
+            # it completed a TCP connection a moment ago.
+            return fail(e, "reconnect-failed" if out["phase"] == "tls" else None)
+        out["phase"] = "tls"
+        try:
+            ctx = ssl.create_default_context() if verify else _unverified_ctx()
+            ctx.set_alpn_protocols(["http/1.1"])
+            sock.settimeout(_time_left(deadline))
+            # A close without close_notify must be told apart from a finished
+            # body, so ragged EOFs are not suppressed.
+            ts = ctx.wrap_socket(sock, server_hostname=host, suppress_ragged_eofs=False)
+            break
+        except ssl.SSLCertVerificationError as e:
+            sock.close()
+            out["chain_verified"] = False
+            fail(e)
+        except Exception as e:
+            sock.close()
+            return fail(e)
+    if ts is None:
+        return out
+    out["error"], out["error_kind"] = "", None
+    if verify:
+        out["chain_verified"] = True
+
+    with ts:
+        out["phase"] = "request"
+        reader = _DeadlineReader(ts, deadline)
+        try:
+            out["tls_version"] = ts.version()
+            der = ts.getpeercert(binary_form=True)
+            if der:
+                out["leaf_sha256"] = hashlib.sha256(der).hexdigest()
+                out["cert"] = (_parse_cert(der) if HAVE_CRYPTO or not verify
+                               else _cert_from_stdlib(ts.getpeercert() or {}))
+            send_error = None
+            try:
+                ts.settimeout(_time_left(deadline))
+                ts.sendall((f"GET {path} HTTP/1.1\r\n"
+                            f"Host: {host_header(host, port)}\r\n"
+                            f"User-Agent: {UA}\r\n"
+                            "Accept: */*\r\n"
+                            "Connection: close\r\n\r\n").encode())
+            except OSError as e:
+                # TLS 1.3 reports a missing client certificate after the
+                # handshake, so the reason for a failed write may be waiting to
+                # be read.
+                if _fetch_error_kind(e) != "closed":
+                    return fail(e)
+                send_error = e
+            try:
+                head = _read_response_head(reader)
+            except socket.timeout as e:
+                return fail(send_error or e)
+            finally:
+                out["bytes_received"] = reader.received
+            if head is None:
+                return fail("connection closed before a response", "closed")
+            parsed = parse_http_response(head + b"\r\n\r\n")
+            out.update({k: parsed[k] for k in ("status", "headers", "set-cookie-list")})
+            out["head_text"] = sanitize_text(parsed["head_text"])
+            out["status_code"] = int(head.split(None, 2)[1])
+            out["phase"] = "done"
+        except Exception as e:
+            return fail(e)
+        body = bytearray()
+        try:
+            out["body_complete"], out["body_capped"] = _read_response_body(
+                reader, out["status_code"], out["headers"], body)
+        except Exception as e:
+            out["body_error"] = _fetch_error_kind(e)
+        out["bytes_received"] = reader.received
+        out["body"] = bytes(body)
+        out["title"] = _html_title(out["body"])
+    return out
+
+
+def egress_ignores_destination(host: str, port: int, timeout: float = 8.0,
+                               version: int = 4) -> bool:
+    """Does something on OUR path answer TLS for an address nobody owns?
+
+    Some egress proxies route by SNI and ignore the destination IP. Behind one,
+    every address appears to serve (or refuse) the site. So: one handshake to a
+    documentation address with the target's SNI, and no request. Any TLS-level
+    reply counts, a refusal included, since nothing legitimate can send one.
+    The answer holds for this host, port and IP ``version`` only.
+    """
+    host = wire_host(host)
+    control = EGRESS_CONTROL_ADDRESS_V6 if version == 6 else EGRESS_CONTROL_ADDRESS
+    deadline = time.monotonic() + timeout
+    try:
+        sock = _connect((control, port), timeout=timeout)
+    except OSError:
+        return False
+    with sock:
+        ctx = _unverified_ctx()
+        ctx.set_alpn_protocols(["http/1.1"])
+        try:
+            sock.settimeout(_time_left(deadline))
+            with ctx.wrap_socket(sock, server_hostname=host):
+                return True
+        except OSError as e:
+            return isinstance(e, ssl.SSLError) and _fetch_error_kind(e) != "closed"
 
 
 # Confidence weights per signal category (0-100 total). These are the
@@ -1793,7 +2241,9 @@ def grpc_probe(host: str, port: int, timeout: float) -> dict:
 
 def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
               verify: bool = False, ws_path: str | None = None,
-              grpc: bool = False) -> dict:
+              grpc: bool = False, dns_failures: bool = False) -> dict:
+    """Probe one host. ``dns_failures`` keeps ``resolved.family_errors``, which
+    only the origin check reads; the default result tree does not carry it."""
     host, port = split_hostport(hostport)
     result: dict = {
         "host": host,
@@ -1805,7 +2255,9 @@ def probe_one(hostport: str, path: str, timeout: float, do_http: bool,
         "error": None,
     }
     try:
-        resolved = resolve(host)
+        resolved = resolve(host, per_family=True) if dns_failures else resolve(host)
+        if not dns_failures:
+            resolved.pop("family_errors", None)
         result["resolved"] = resolved
         # fingerprint() reads these from the TOP level — mirror them up.
         result["cname"] = resolved.get("cname", [])

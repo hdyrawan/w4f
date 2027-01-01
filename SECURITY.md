@@ -27,5 +27,25 @@ You can expect an acknowledgement within a few days. There is no bounty.
 - The default scan is passive (DNS, one TLS handshake, one GET). `--verify`
   sends one attack-shaped request and must only be used against systems you are
   authorised to test.
+- `--check-origin` contacts origin servers directly and must only be used against
+  systems you are authorised to test.
+  - **It sends** one ordinary GET to each origin you declare, and to at most 4
+    suspect addresses per host found in the target's own DNS. Each request uses
+    the target's own server name and `Host` header. It also sends one reference
+    GET through the edge. To detect a proxy on your own side, it sends a TLS
+    handshake without a request to `192.0.2.1` or `2001:db8::1`, addresses nobody
+    owns, at most once for each host, origin port and IP version. There are no
+    payloads, and redirects are not followed.
+  - **It refuses to contact** internal addresses (private, loopback, link-local,
+    cloud metadata) unless every address of the target is internal and you
+    declared the origin. Internal addresses found in DNS are never contacted.
+  - **Check your addresses first.** A stale DNS record or an old declaration can
+    point at an address that now belongs to someone else.
+  - **Its output is sensitive.** Origin addresses appear in the console and in
+    every JSON, Markdown, HTML and SARIF report. Anyone who has one can try to go
+    around your WAF. Pass origins with `--known-origins FILE`, written from a
+    secret, rather than on the command line; use `--quiet` in CI; and don't commit
+    the file or publish the reports. A SARIF upload to code scanning carries the
+    addresses too.
 - Output can contain internal addresses, certificate details, and
   attacker-controlled strings. Review it before sharing.

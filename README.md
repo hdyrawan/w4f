@@ -205,7 +205,7 @@ lead to verify, never a guarantee — see the [output reference][output].
 
 A certificate often vouches for sibling hostnames in its SAN. With `--origins`,
 w4f resolves the siblings that share the target's own domain (DNS only — it
-never fetches them) and flags any that resolve to a raw origin outside the edge
+never fetches them unless `--check-origin` is set) and flags any that resolve to a raw origin outside the edge
 range. That is a WAF-bypass lead the active origin-finders use Censys or Shodan
 for, found here from the certificate alone:
 
@@ -218,6 +218,31 @@ www.example.com:443   cloudflare   PROTECTED   ORIGIN-CAND 1
 Only SAN names that share the target's own registrable domain are ever resolved
 (by a curated heuristic, so a shared CDN certificate's other customers are never
 touched). It is a lead to confirm, not a found origin.
+
+### Checking that your origin refuses direct requests (`--check-origin`)
+
+A WAF only helps if nobody can go around it. If you own the site, tell w4f where
+the origin is and it asks that address for the site directly:
+
+```console
+$ w4f --target www.example.com --check-origin --known-origin www.example.com=203.0.113.51
+www.example.com:443
+  cloudflare                    MEDIUM 37
+  net + http   (cloud)
+  CHECKED 203.0.113.51:443  refused      declared
+          refused from this vantage: it demands a client certificate (basis: client-certificate)
+          client certificate required
+```
+
+If the origin serves the site, the host becomes `ORIGIN_EXPOSED`. If the evidence
+settles nothing, w4f says `unproven`. `--fail-on origin-unlocked` fails a pipeline
+unless every origin you declared refused or could not be reached.
+
+This is an active check: one ordinary GET to each origin, with no attack payload.
+Use it only on systems you are authorised to test, and run it from outside the
+origin's allowlist. Only the declared port is tested, and only over TLS, so an
+origin that also serves the site over plain HTTP is not noticed. The [origin check reference][origin-check] covers the results
+and their limits, and there is a [complete CI recipe][recipes].
 
 ## How it compares
 
@@ -236,8 +261,8 @@ focus is the question they leave out: *"is that edge actually in the path?"*
 
 Three honest distinctions:
 
-- The WAF fingerprinters probe with attack-shaped requests. w4f is passive, so it
-  is appropriate against production and other systems you are authorised to look
+- The WAF fingerprinters probe with attack-shaped requests. w4f is passive by
+  default, so it is appropriate against production and other systems you are authorised to look
   at but not to probe. `cdncheck` and `wappalyzergo` are passive too, but they
   classify an address or list technologies — neither judges whether the origin is
   reachable around the edge, or whether protection is consistent across a domain.
@@ -266,7 +291,7 @@ w4f is built to run unattended. The GitHub Action wraps a scan, writes SARIF for
 code scanning, and gates the job on findings:
 
 ```yaml
-- uses: hdyrawan/w4f@v0.37.0          # or @main
+- uses: hdyrawan/w4f@v0.38.0          # or @main
   id: w4f
   with:
     target: |
@@ -288,7 +313,8 @@ through `args`, and exposes `sarif-file` and `exit-code` as outputs.
 Outside Actions it is the same one pass. `--fail-on` turns any of these findings
 into a distinct exit code so a pipeline can gate without parsing the JSON:
 `origin-exposed`, `cert-expired`, `cert-expiring`, `cert-weak`, `block`, `mtls`,
-`interception`, `unknown-edge`, `ambiguous` (or `any`). The exit contract is
+`interception`, `unknown-edge`, `ambiguous` (or `any`), plus `origin-confirmed`
+and `origin-unlocked` with `--check-origin`. The exit contract is
 **0** all clean · **1** a host errored · **2** a usage error · **3** a
 `--baseline` regression · **4** a `--fail-on` condition matched. Pair `--baseline
 old.json` with a scheduled run to alert the moment a host that used to be
@@ -306,7 +332,8 @@ trigger alerts or get your address blocked, so only use `--verify` on systems yo
 are authorised to test.
 
 `--ws PATH` and `--grpc` also send one extra request each, to test for WebSocket
-and gRPC support. All three are off by default.
+and gRPC support. `--check-origin`, described [above](#checking-that-your-origin-refuses-direct-requests---check-origin),
+contacts origin servers directly. All four are off by default.
 
 ## Limitations
 
@@ -319,8 +346,8 @@ and gRPC support. All three are off by default.
 - Certificates are read but not trusted, so expired and self-signed ones still
   give results. The reported SPKI hash is whatever the server presented, not
   proof of its identity.
-- Output can include internal addresses and certificate details. Check it before
-  sharing.
+- Output can include internal addresses, origin addresses and certificate details.
+  Check it before sharing.
 
 ## Contributing
 
@@ -345,6 +372,7 @@ The tests run offline against a local TLS server.
 [MIT](https://github.com/hdyrawan/w4f/blob/main/LICENSE)
 
 [output]: https://github.com/hdyrawan/w4f/blob/main/docs/output.md
+[origin-check]: https://github.com/hdyrawan/w4f/blob/main/docs/output.md#origin-check---check-origin
 [recipes]: https://github.com/hdyrawan/w4f/blob/main/docs/recipes.md
 [coverage]: https://github.com/hdyrawan/w4f/blob/main/docs/coverage.md
 [model]: https://github.com/hdyrawan/w4f/blob/main/docs/attribution-model.md

@@ -655,11 +655,16 @@ def annotate(results: list[dict]) -> None:
     A host is INCONSISTENT when a sibling under the same registrable domain is
     protected while this one is reachable directly or exposed — a real gap a
     single-host view cannot see.
+
+    Safe to call again after an exposure state changed: the cross-host flags are
+    rebuilt, so a host that stopped being PROTECTED stops being named as one.
     """
     groups: dict[str, list[dict]] = {}
     for r in results:
         a = r.get("exposure") or assess(r)
         r["exposure"] = a
+        a.pop("inconsistent", None)
+        a.pop("protected_siblings", None)
         groups.setdefault(registrable_domain(r.get("host", "")), []).append(r)
     for domain, members in groups.items():
         states = {m["exposure"]["exposure"] for m in members}
@@ -686,7 +691,8 @@ def summary(results: list[dict]) -> dict:
 # A CDN-fronted host's certificate often lists sibling names in its SAN. Some
 # of those may resolve straight to a raw origin (outside every edge range, with
 # an origin PTR) — a WAF-bypass lead. Found passively from the cert already
-# fetched plus ordinary DNS of the SAN names; the SAN hosts are never fetched.
+# fetched plus ordinary DNS of the SAN names; the SAN hosts are never fetched
+# unless --check-origin is set (see origincheck.py).
 # Competitors (CloudFlair, CloudFail) get this actively from Censys/Shodan.
 
 import re as _re

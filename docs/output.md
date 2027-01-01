@@ -103,7 +103,8 @@ Everything else is additive — new keys may appear in a later version, so parse
 defensively (`.get()`) and don't assume the set is closed. `cert_health` is the
 one field above that can be absent (a host whose TLS never completed has no
 certificate to assess); every `--fail-on` cert check treats absent as "no
-finding".
+finding". `exposure.origin_checks` exists only after a
+[`--check-origin`](#origin-check---check-origin) run.
 
 A machine-readable **JSON Schema** for this output ships at
 [`docs/w4f.schema.json`](w4f.schema.json) (draft 2020-12). It is deliberately
@@ -193,7 +194,7 @@ error.
 `exposure` says whether the detected edge is actually in the path, derived only
 from what the passive scan already collected (resolved IP vs the vendor's
 published ranges, reverse DNS, and the certificate's SANs). It never sends
-anything extra.
+anything extra unless [`--check-origin`](#origin-check---check-origin) is set.
 
 ```json
 "exposure": {
@@ -208,7 +209,7 @@ anything extra.
 | State | Meaning |
 |---|---|
 | `PROTECTED` | a resolved IP is inside the detected edge's published range, **or** the edge returned its own block page (passive, or provoked by `--verify`) — a `confirmed_by` field records which |
-| `ORIGIN_EXPOSED` | the edge is claimed only by a spoofable header/cookie **and** the address is a raw origin — the CDN/WAF may be bypassable |
+| `ORIGIN_EXPOSED` | the edge is claimed only by a spoofable header/cookie **and** the address is a raw origin — the CDN/WAF may be bypassable. With `--check-origin`, also a host whose site was fetched around its edge (`confirmed_by` is `direct-check`) |
 | `EDGE_UNVERIFIED` | there is evidence of an edge, but the IP can't be confirmed as the edge's (the vendor publishes no ranges, the header contradicts them, or the evidence is too weak to pick a vendor) — an honest unknown, not an accusation |
 | `DIRECT` | no edge was recognised; the host is reached directly |
 | `UNKNOWN` | not enough to say (no address, an error, or interception) |
@@ -223,7 +224,8 @@ IP *and* another IP outside every known edge range whose reverse DNS is a raw
 hosting origin — the classic "origin left in DNS next to the CDN" — that IP is
 recorded with `"via": "rrset"`. **With `--origins`**, w4f additionally resolves
 the certificate's SAN siblings that share the target's registrable domain (DNS
-only — the siblings are never fetched) and records any that resolve to a raw
+only — the siblings are never fetched unless `--check-origin` is set) and
+records any that resolve to a raw
 origin outside every edge range:
 
 ```json
@@ -245,6 +247,278 @@ behind the WAF, but its A-record or a sibling leaks the origin). An
 `inconsistent` columns; in `--sarif` an `ORIGIN_EXPOSED` host also raises a
 `w4f/origin-exposed` finding.
 
+## Origin check (`--check-origin`)
+
+If you pay for a CDN or WAF, your origin server should not answer the public
+directly. Anyone who finds its address could otherwise skip the protection.
+`--check-origin` tests that: it asks each origin for your site directly and
+compares the answer with the one that comes through the edge.
+
+It is off by default and **it contacts your origins**. Use it only on systems you
+are authorised to test.
+
+```bash
+w4f --target www.example.com --check-origin \
+    --known-origin www.example.com=203.0.113.50 \
+    --known-origin www.example.com=203.0.113.51
+```
+
+```console
+www.example.com:443  ORIGIN-EXPOSED
+  cloudflare                    MEDIUM 37
+  net + http   (cloud)
+  EXPOSURE ORIGIN EXPOSED — 203.0.113.50:443 served this site directly, bypassing cloudflare
+  CHECKED 203.0.113.50:443  serves-site  declared
+          served this site directly, bypassing cloudflare
+          body identical to the edge response
+          203.0.113.51:443  refused      declared
+          refused from this vantage: it demands a client certificate (basis: client-certificate)
+          client certificate required
+```
+
+### Naming your origins
+
+| Option | Use |
+|---|---|
+| `--known-origin HOST[:PORT]=ADDR[:PORT]` | one origin of one target. Repeatable |
+| `--known-origins FILE` | one `HOST[:PORT] ADDR[:PORT]` per line; `#` starts a comment. Keeps addresses off the command line and out of CI logs |
+
+- `ADDR` is an IP address or a hostname, such as a load balancer's. Put IPv6 in
+  brackets when you give a port: `[2001:db8::5]:8443`.
+- `HOST` must be one of the targets. Its port defaults to 443, and the origin's
+  port defaults to the target's.
+- Only the port you declare is tested, and only over TLS. See
+  [the limits](#limits) if your origin also answers plain HTTP.
+- A host can have up to 16 declared origins.
+
+Without any declared origin, w4f still checks suspect addresses from the
+target's own DNS: an address in the A/AAAA records that lies outside every known
+edge range while another one is inside the edge's range, and, with `--origins`,
+the raw origins found behind certificate siblings.
+
+A wrong or missing option is reported in one line with exit code 2, before
+anything is sent. Errors about the file give a line number and the problem, never
+the content.
+
+### What is sent
+
+- One GET for `--path` through the edge, as the reference, and one to each
+  address checked. Each carries the target's own server name and `Host` header.
+  Redirects are not followed. An origin that is itself the address used for the
+  reference is not asked twice.
+- A second TLS connection when a certificate does not verify, and one more
+  connection attempt when the first times out. Neither adds a GET.
+- A TLS handshake, without a request, to an address nobody owns: `192.0.2.1` for
+  IPv4 origins, `2001:db8::1` for IPv6 ones. If something answers, a proxy on your
+  side is ignoring the destination address, so `serves-site` and `refused` become
+  `unproven`. It is sent only when a result depends on it, at most once for each
+  combination of host, origin port and IP version. Usually nothing answers, so
+  each one can take up to `--timeout`.
+- DNS lookups for declared hostnames, and reverse lookups.
+
+An address inside the detected edge's own range is not contacted. Neither are
+internal addresses, unless every address of the target is internal and you
+declared the origin yourself. At most 4 addresses are contacted for each declared
+hostname, and 4 discovered ones per host; the rest are recorded as `skipped`.
+
+### States
+
+| State | Meaning |
+|---|---|
+| `serves-site` | the address served this site directly |
+| `refused` | it was reached, and turned away a request that the edge accepts |
+| `unreachable` | the TCP connection was refused or timed out |
+| `edge` | the address belongs to the edge, or the edge answered there, so nothing was bypassed |
+| `unproven` | the evidence does not settle it; `reason` says why |
+| `skipped` | not contacted; `reason` says why |
+
+`refused` and `unreachable` describe what w4f saw **from where it ran**. They do
+not prove that the origin turns everyone away.
+
+`serves-site` needs both matching content and something that ties the address to
+your site: your declaration, the host's own DNS record, or its certificate.
+Matching content means the same page, at least 90% shared text, or the same
+redirect. A page under 1 KB could be a web server's stock page, so it counts only
+with a certificate for the site. A redirect counts only with your declaration or a
+certificate. If you get `unproven`, point `--path` at a
+larger page that rarely changes.
+
+`refused` and `unreachable` need a working response through the edge to compare
+with. If the edge itself answers with an error or a refusal, the result is
+`unproven`. A timeout also needs that response to have come over the same IP
+version as the origin, and native IPv6 and NAT64 count as different; otherwise
+your own network may be what dropped it.
+
+#### If the edge blocks the scanner
+
+This is the most likely cause of `unproven`. Many edges block or challenge
+automated requests, and then there is nothing to compare the origin with.
+`origin_reference.problem` says so. Either:
+
+- allow the runner **at the edge**, with a rule that skips the block or challenge
+  for its address; or
+- choose a `--path` that the edge serves without a challenge.
+
+Do not add the runner to the **origin's** allowlist. That opens the very door you
+are testing, and the origin then reads `serves-site`.
+
+`refusal_basis` says how the address refused:
+
+| Value | The address |
+|---|---|
+| `client-certificate` | demanded a client certificate |
+| `sni-rejected` | rejected the server name during the TLS handshake |
+| `connection-closed` | completed TLS, then closed without answering |
+| `http-status` | answered 401, 403 or 421 |
+
+### JSON fields
+
+`exposure` gains these fields. None of them contains a response body.
+
+| Field | Meaning |
+|---|---|
+| `origin_checks` | one entry per address, and at least one per declared origin. Absent when there was nothing to check |
+| `origin_reference` | `address` and `status` of the response through the edge, plus `problem` when it could not be used |
+| `confirmed_by` | `direct-check` when a `serves-site` result set or confirmed `ORIGIN_EXPOSED` |
+| `passive_exposure` | the state before the check. Present only with `confirmed_by: direct-check` |
+
+```json
+"origin_checks": [
+  {"address": "203.0.113.50", "port": 443, "source": "declared",
+   "declared_as": "203.0.113.50", "state": "serves-site",
+   "reason": "served this site directly, bypassing cloudflare",
+   "evidence": ["body identical to the edge response"],
+   "status": "HTTP/1.1 200 OK", "identity": ["declared"],
+   "content": {"match": "exact", "ratio": 1.0}},
+  {"address": "203.0.113.51", "port": 443, "source": "declared",
+   "declared_as": "203.0.113.51", "state": "refused",
+   "reason": "refused from this vantage: it demands a client certificate",
+   "evidence": ["client certificate required"],
+   "refusal_basis": "client-certificate"}
+]
+```
+
+- `source` is `declared`, `rrset` or `rrset-unconfirmed` (the host's own DNS
+  record, with or without other signs of an origin), or `san` (a certificate
+  sibling, whose name is in `name`).
+- `address` is `null` when no address is known: a declared hostname did not
+  resolve, or was not looked up because the host itself could not be scanned. It
+  is also `null` in an extra entry, marked `skipped`, added when the IPv4 or the
+  IPv6 lookup of a name failed, so that an address may be missing. For a declared
+  name that entry makes `origin-unlocked` fire; for the target's own name it does
+  not. A name that simply has no IPv6 address gets no such entry.
+  The failed lookup of the target's own name is also in the host's
+  `resolved.family_errors`, for example `{"AAAA": "dns-timeout"}`.
+- `identity` lists what ties the address to the site: `declared`, `own-address`,
+  `cert-verified`, `same-leaf`.
+
+`serves-site` changes `PROTECTED` or `EDGE_UNVERIFIED` to `ORIGIN_EXPOSED`. A
+`DIRECT` or `UNKNOWN` host keeps its state, since it has no known edge to bypass.
+No other result changes the exposure, and a failed check never sets `error`.
+
+### In the other outputs
+
+| Output | What it shows |
+|---|---|
+| console, `--md`, `--html` | every address with its state, reason and evidence |
+| `--csv` | the last column, `origin_check`, holds the host's worst state. Worst first: `serves-site`, `unproven`, `edge`, `skipped`, `unreachable`, `refused` |
+| `--metrics` | `w4f_origin_checks{state="..."}`, only when an address was considered |
+| `--sarif` | `w4f/origin-confirmed` (error) for `serves-site`; `w4f/origin-unproven` (note) for declared origins that are `unproven`, `edge` or `skipped` |
+
+A host with `w4f/origin-confirmed` does not also get `w4f/origin-exposed`.
+
+### Gates
+
+Two `--fail-on` conditions need `--check-origin`:
+
+| Condition | Fires when |
+|---|---|
+| `origin-confirmed` | any address is `serves-site` |
+| `origin-unlocked` | any **declared** origin is not `refused` or `unreachable` |
+
+`origin-unlocked` is strict on purpose. It also fires when the host could not be
+scanned, a declared name did not resolve or only half of its lookup succeeded, or
+a result is missing. Naming either
+condition without `--check-origin`, or `origin-unlocked` without a declared
+origin, exits 2. `any` includes both when the check runs, and keeps working
+without it.
+
+`origin-exposed` is unchanged: it still fires on an `origin_candidates` lead, even
+if that address refused.
+
+### With `--baseline`
+
+- An address that newly reads `serves-site` is a regression (exit 3), even on a
+  host that was already exposed.
+- An address that was `refused` or `unreachable` and now is neither, or is
+  missing, is a change. So is one that stops being `serves-site`. Neither affects
+  the exit code.
+- An exposure proved by a direct check counts as `improved` only if every address
+  that served the site is now `refused` or `unreachable`.
+
+So if the baseline was made with `--check-origin` and the new run was not, each
+address that had been `serves-site`, `refused` or `unreachable` is listed as `not
+checked`, and a proved exposure goes back to its passive state without being
+called an improvement. The exit code stays 0. Use the same options for both runs.
+
+```console
+www.example.com:443
+  change     exposure: ORIGIN_EXPOSED → PROTECTED
+  change     origin_check: 203.0.113.50:443 serves-site → not checked
+  change     origin_check: 203.0.113.51:443 refused → not checked  (from this vantage)
+```
+
+### Limits
+
+**An open origin can look closed:**
+
+- An allowlist that admits all of a CDN's address ranges keeps w4f out but lets in
+  that CDN's other customers, who may still reach your origin through it. This
+  reads `unreachable` or `refused`.
+- Only the declared port is tested, and only over TLS. An origin that serves the
+  site over plain HTTP on port 80, with 443 closed, reads `unreachable`. Check
+  that port yourself, for example with
+  `curl -H 'Host: www.example.com' http://203.0.113.50/`.
+- Only `--path` is tested, and only the addresses a declared name has at that
+  moment. Another path, or an address the name returns later, may behave
+  differently.
+- If your runner's network silently drops ports other than 443, an open origin on
+  such a port times out and reads `unreachable`. Check that the runner can reach
+  that port elsewhere first.
+- If the edge answers from its cache while the origin is down, the origin reads
+  `unreachable`. It may be open again once it is back.
+- `refused` with the basis `http-status` is weaker evidence than
+  `client-certificate`. A 403 may depend on your address, the path or a header,
+  and someone else may not get it.
+
+**A closed origin can look open:** run from an address on the origin's allowlist,
+the check is let in and reads `serves-site`. Run it from outside.
+
+**The result may stay `unproven`:**
+
+- "No route to host" and "network unreachable" read `unproven`, because a missing
+  route on the runner looks the same. Some firewalls reject connections this way.
+- A server using TLS 1.2 often reports a missing client certificate as a general
+  handshake failure, which does not say why it refused.
+- An [edge that blocks or challenges the scanner](#if-the-edge-blocks-the-scanner),
+  a page that changes on every request, or one with little text leaves nothing to
+  compare.
+- An IPv6 origin that times out reads `unproven` if the edge was reached over
+  IPv4, because a runner without working IPv6 looks the same. Check IPv6 origins
+  in a run of their own: w4f then also uses an IPv6 address of the edge, if the
+  site has one.
+- If the site's DNS already points at the declared origin, there is no edge path
+  to compare it with.
+- A declared hostname with more than 4 addresses cannot pass `origin-unlocked`,
+  because the rest are `skipped`.
+
+**Labels and detection:**
+
+- Behind CloudFront, an AWS load balancer whose own WAF answers may read `edge`,
+  because AWS WAF runs on both. `origin-unlocked` still fires.
+- Without `cryptography`, w4f cannot recognise a TLS-inspecting proxy by its
+  certificate if its CA is not trusted on the machine. Install `w4f[full]`.
+
 ## HTML report
 
 `--html FILE` writes a self-contained HTML report — summary cards (protected /
@@ -257,7 +531,7 @@ shareable deliverable for a report or a team channel.
 
 `--metrics FILE` writes Prometheus text — exposure counts by state,
 hosts by edge vendor, errors, mTLS, inconsistent/origin-candidate counts, and
-(with `--baseline`) `w4f_regressions_total`. Point a node_exporter textfile
+(with `--baseline`) `w4f_regressions`. Point a node_exporter textfile
 collector at it, or scrape the file, to dashboard and alert on exposure over
 time.
 
@@ -267,7 +541,7 @@ time.
 |---|---|
 | 0 | every host was scanned |
 | 1 | at least one host had an error; results are still written |
-| 2 | invalid options, no targets, or an unreadable target file |
+| 2 | invalid options, no targets, or an unreadable target or known-origins file |
 | 3 | `--baseline` only: the scan is clean but a host regressed vs the baseline |
 | 4 | `--fail-on` only: a host matched a gated finding (see below) |
 
@@ -292,7 +566,8 @@ confirm every `improved` host genuinely gained protection.
 By default w4f exits 0 whatever it finds (an error forces 1, a baseline
 regression 3). `--fail-on COND[,COND...]` makes a chosen finding fail the run
 with **exit 4**, so a security finding can break a pipeline without parsing the
-JSON. Each condition reads a field the scan already collected — no new probe:
+JSON. Each condition reads a field the scan already collected and sends nothing
+itself:
 
 | Condition | Fires when a host is |
 |---|---|
@@ -303,6 +578,7 @@ JSON. Each condition reads a field the scan already collected — no new probe:
 | `mtls` | requiring a client certificate |
 | `interception` | reached through a TLS-inspection middlebox |
 | `unknown-edge` / `ambiguous` | attributed to no edge / to more than one |
+| `origin-confirmed` / `origin-unlocked` | serving its site from an origin / declaring an origin not shown to refuse. Both need [`--check-origin`](#gates) |
 | `any` | matching any of the above |
 
 `error` is not a condition — an errored host already forces exit 1. When

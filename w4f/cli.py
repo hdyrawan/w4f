@@ -11,6 +11,7 @@ import threading
 import time
 
 from w4f import __version__
+from w4f import origincheck as OC
 from w4f.banner import BANNER
 from w4f.report import (csv_doc, fmt_block, fmt_compact_block, fmt_rollup, html_doc, metrics_doc,
                         fmt_summary_table, md_doc, needs_detail_block,
@@ -295,7 +296,10 @@ def _risk_rank(r: dict) -> int:
         return 0
     if r.get("error"):
         return 0
-    if r.get("block"):
+    checks = exp.get("origin_checks") or []
+    if OC.worst_state(checks) == OC.SERVES_SITE:
+        return 0
+    if r.get("block") or OC.unsettled_declared(checks):
         return 1
     if (r.get("tls") or {}).get("mtls"):
         return 2
@@ -325,7 +329,16 @@ _FAIL_ON_CHECKS = {
     "interception":   lambda r: bool(r.get("interception")),
     "unknown-edge":   lambda r: (r.get("attribution") or {}).get("state") == "UNKNOWN",
     "ambiguous":      lambda r: (r.get("attribution") or {}).get("state") == "AMBIGUOUS",
+    # Both need --check-origin. origin-unlocked sees only what one record holds
+    # here; fail_on_hits() compares with the declared set when it is given one.
+    "origin-confirmed": lambda r: any(c.get("state") == OC.SERVES_SITE
+                                      for c in (r.get("exposure") or {}).get("origin_checks") or []),
+    "origin-unlocked": lambda r: any(c.get("source") == "declared"
+                                     and c.get("state") not in OC.SETTLED
+                                     for c in (r.get("exposure") or {}).get("origin_checks") or []),
 }
+# Gates that can never fire unless the origin check ran.
+_ORIGIN_CHECK_GATES = ("origin-confirmed", "origin-unlocked")
 
 
 def parse_fail_on(spec: str) -> list[str]:
@@ -355,13 +368,20 @@ def parse_fail_on(spec: str) -> list[str]:
     return list(_FAIL_ON_CHECKS) if saw_any else want
 
 
-def fail_on_hits(results: list[dict], checks: list[str]) -> dict[str, int]:
+def fail_on_hits(results: list[dict], checks: list[str], declared=()) -> dict[str, int]:
     """{check: host-count} for every selected check matching at least one host,
-    in the order the checks were given."""
+    in the order the checks were given.
+
+    ``declared`` is the set of known origins. With it, ``origin-unlocked`` also
+    counts hosts whose declared origin has no recorded check at all."""
     hits: dict[str, int] = {}
     for name in checks:
         pred = _FAIL_ON_CHECKS[name]
-        n = sum(1 for r in results if pred(r))
+        if name == "origin-unlocked" and declared:
+            n = len({(u["origin"].host, u["origin"].port)
+                     for u in OC.unlocked_origins(declared, results)})
+        else:
+            n = sum(1 for r in results if pred(r))
         if n:
             hits[name] = n
     return hits
@@ -421,12 +441,33 @@ def build_parser() -> argparse.ArgumentParser:
                          "certificate SAN siblings via DNS and flag any that "
                          "resolve to a raw origin (PTR) outside the edge range "
                          "— a WAF-bypass lead. DNS only; the SAN hosts are "
-                         "never fetched.")
+                         "never fetched unless --check-origin is set.")
+    ap.add_argument("--check-origin", action="store_true",
+                    help="OPT-IN active check: does an origin serve this site "
+                         "without its CDN/WAF? Sends one ordinary GET, with the "
+                         "target's own SNI and Host, to each --known-origin and to "
+                         "up to 4 suspect addresses found in the target's own DNS. "
+                         "Use it only on systems you are authorised to test: a "
+                         "stale DNS record may point at an address that now "
+                         "belongs to someone else. Run it from outside the "
+                         "origin's allowlist, or an allowlisted origin reads as "
+                         "exposed.")
+    ap.add_argument("--known-origin", action="append", metavar="HOST[:PORT]=ADDR[:PORT]",
+                    help="an origin of a target, for --check-origin. ADDR is an IP "
+                         "(bracket IPv6 when giving a port) or a hostname; its port "
+                         "defaults to the target's. Only that port is tested, and "
+                         "only over TLS: an origin that also serves the site over "
+                         "plain HTTP is not noticed. Repeatable, up to 16 per host")
+    ap.add_argument("--known-origins", metavar="FILE",
+                    help="file of known origins, one 'HOST[:PORT] ADDR[:PORT]' per "
+                         "line, # comments ignored. Keeps origin addresses out of "
+                         "the command line and CI logs")
     ap.add_argument("--path", default="/", help="HTTP path to GET (default /)")
     ap.add_argument("--timeout", type=float, default=8.0,
                     help="connect/TLS/HTTP timeout per host (default 8s)")
     ap.add_argument("--workers", type=int, default=20,
-                    help="parallel host count (default 20). Each host still gets "
+                    help="parallel host count (default 20). Unless an opt-in check "
+                         "is on, each host still gets "
                          "exactly one handshake + one GET, so concurrency is not "
                          "per-target load. For a large single-domain sweep lower "
                          "this or set --delay to pace per domain; raise it for a "
@@ -434,7 +475,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--fail-on", metavar="COND[,COND...]",
                     help="exit 4 if any host matches a condition, for CI gating. "
                          "Conditions: " + ", ".join(_FAIL_ON_CHECKS) + ", or "
-                         "'any'. A host error already forces exit 1, so 'error' "
+                         "'any'. origin-confirmed (an origin served the site "
+                         "directly) and origin-unlocked (a known origin was not "
+                         "shown to refuse or be unreachable) need --check-origin. "
+                         "A host error already forces exit 1, so 'error' "
                          "is not a condition")
     ap.add_argument("--delay", type=float, default=0.0,
                     help="seconds to sleep between submissions (default 0 = no "
@@ -548,6 +592,84 @@ def format_signature_list(fmt: str = "text") -> str:
     return "\n".join(out)
 
 
+def _known_origins(args) -> dict[OC.KnownOrigin, str]:
+    """Read and validate the origin-check options. ValueError says what is wrong.
+
+    Maps each declaration to how an error may refer to it: by its host if it was
+    typed on the command line, otherwise only by its line in the file. Even the
+    host of a file entry stays unprinted, since swapping the two columns puts
+    the origin's address there."""
+    given = args.known_origin or args.known_origins is not None
+    named = {t.strip().lower() for t in (args.fail_on or "").split(",")}
+    if not args.check_origin:
+        if given:
+            raise ValueError("--known-origin and --known-origins need --check-origin")
+        # The raw tokens, because 'any' expands to every gate and must keep
+        # working without the flag.
+        blind = [g for g in _ORIGIN_CHECK_GATES if g in named]
+        if blind:
+            raise ValueError(f"--fail-on {', '.join(blind)} needs --check-origin: "
+                             "without it the condition can never match")
+        return {}
+    if args.no_http:
+        raise ValueError("--check-origin cannot be combined with --no-http: it compares "
+                         "HTTP responses")
+    label: dict[OC.KnownOrigin, str] = {}
+    for value in args.known_origin or []:
+        try:
+            d = OC.parse_known_origin(value)
+        except ValueError as e:
+            raise ValueError(f"--known-origin: {e}") from None
+        label[d] = f"{d.host}:{d.port}"
+    if args.known_origins is not None:
+        try:
+            with open(args.known_origins, encoding="utf-8-sig") as f:
+                numbered = OC.parse_known_origins(f.read())
+        except UnicodeDecodeError:
+            raise ValueError(f"--known-origins {args.known_origins!r} is not UTF-8 "
+                             "text") from None
+        except (OSError, ValueError) as e:
+            raise ValueError(f"--known-origins {args.known_origins!r}: {e}") from None
+        for number, d in numbered:
+            label.setdefault(d, f"line {number} of the --known-origins file")
+        if not numbered:
+            # an unset CI secret arrives as an empty file
+            raise ValueError(f"--known-origins {args.known_origins!r} declares no origin")
+    try:
+        OC.merge_known_origins(label)
+    except OC.DeclarationError as e:
+        raise ValueError(f"{e.problem} ({label[e.origin]})") from None
+    if "origin-unlocked" in named and not label:
+        raise ValueError("--fail-on origin-unlocked needs at least one --known-origin: "
+                         "it only judges origins you declare")
+    return label
+
+
+def _check_origins(results: list[dict], declared, args, throttle: Throttle) -> None:
+    """Run the origin check over finished results, paced like the probes."""
+    from w4f import exposure, scanner
+
+    # The throttle knows a target as it was typed; fetch() is given its wire name.
+    typed = {scanner.wire_host(r["host"]): r["host"] for r in results}
+
+    def pace(host: str) -> None:
+        d = throttle.delay_for(host)
+        if d > 0:
+            time.sleep(d)
+
+    def fetch(host, *a, **kw) -> dict:
+        out = scanner.fetch_at(host, *a, **kw)
+        if out.get("status_code") in (429, 503):
+            throttle.bump(typed.get(host, host))
+        return out
+
+    OC.run(results, declared, fetch=fetch,
+           resolve=lambda name: scanner.resolve(name, per_family=True),
+           egress_control=scanner.egress_ignores_destination, path=args.path,
+           timeout=args.timeout, max_workers=args.workers, pace=pace)
+    exposure.annotate(results)          # a promoted host no longer protects its siblings
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = build_parser()
     args = ap.parse_args(argv)
@@ -562,6 +684,11 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--timeout must be > 0")
     if args.delay < 0:
         ap.error("--delay must be >= 0")
+    try:
+        known_origins = _known_origins(args)
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
     fail_on_checks: list[str] = []
     if args.fail_on is not None:
         try:
@@ -666,6 +793,13 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 2
 
+    strangers = OC.undeclared_targets(known_origins, [split_hostport(t) for t in targets])
+    if strangers:
+        names = ", ".join(dict.fromkeys(known_origins[d] for d in strangers[:3]))
+        print(f"error: a known origin is declared for {names}, which is not among the "
+              "targets", file=sys.stderr)
+        return 2
+
     results = []
     throttle = Throttle(args.delay)
     total = len(targets)
@@ -683,7 +817,8 @@ def main(argv: list[str] | None = None) -> int:
         if d > 0:
             time.sleep(d)
         r = probe_one(h, args.path, args.timeout, not args.no_http,
-                      args.verify, args.ws, args.grpc)
+                      args.verify, args.ws, args.grpc,
+                      **({"dns_failures": True} if args.check_origin else {}))
         code = _http_status_code(r)
         if code in (429, 503):
             throttle.bump(h)
@@ -720,6 +855,8 @@ def main(argv: list[str] | None = None) -> int:
                   "it no origin candidates can be confirmed", file=sys.stderr)
         exposure.find_origin_candidates(results, scanner.resolve,
                                         max_workers=args.workers)
+    if args.check_origin:
+        _check_origins(results, known_origins, args, throttle)
 
     if not args.quiet:
         shown = display_order(results, args.sort)
@@ -788,7 +925,7 @@ def main(argv: list[str] | None = None) -> int:
     # finding and it is present, that is the signal they want, so exit 4 takes
     # precedence over the generic error/baseline codes below.
     if fail_on_checks:
-        hits = fail_on_hits(results, fail_on_checks)
+        hits = fail_on_hits(results, fail_on_checks, known_origins)
         if hits:
             summary = ", ".join(f"{n} {name}" for name, n in hits.items())
             print(f"fail-on: {summary}", file=sys.stderr)
