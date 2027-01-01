@@ -76,6 +76,7 @@ These keys appear only when they apply, so read them with `.get()` in Python:
 | Key | Present when |
 |---|---|
 | `error_class` | the host had an error |
+| `request_headers` | [`--header`](#request-headers---header) was used and an HTTP request was made: the names of the headers, not their values |
 | `block` | a block page was recognised. `source` is `passive`, or `verify` if `--verify` provoked it. `host` is set when a redirect led to the host that sent it |
 | `interception` | a TLS inspection device on the scanner's network answered |
 | `pin_caveat` | the certificate was not issued by a public CA, so the SPKI pin may be a gateway's rather than the host's |
@@ -200,7 +201,7 @@ anything extra unless [`--check-origin`](#origin-check---check-origin) is set.
 "exposure": {
   "exposure": "ORIGIN_EXPOSED",
   "edge": "cloudflare",
-  "reason": "cloudflare is claimed only by a spoofable header/cookie, but the address is a raw origin — the edge may be bypassable",
+  "reason": "cloudflare is claimed only by a label any server can send, but the address is a raw origin — the edge may be bypassable",
   "inconsistent": true,
   "protected_siblings": ["www.example.com"]
 }
@@ -209,8 +210,8 @@ anything extra unless [`--check-origin`](#origin-check---check-origin) is set.
 | State | Meaning |
 |---|---|
 | `PROTECTED` | a resolved IP is inside the detected edge's published range, **or** the edge returned its own block page (passive and not from a redirect to another host, or provoked by `--verify`) — a `confirmed_by` field records which |
-| `ORIGIN_EXPOSED` | the edge is claimed only by a spoofable header/cookie **and** the address is a raw origin — the CDN/WAF may be bypassable. With `--check-origin`, also a host whose site was fetched around its edge (`confirmed_by` is `direct-check`) |
-| `EDGE_UNVERIFIED` | there is evidence of an edge, but the IP can't be confirmed as the edge's (the vendor publishes no ranges, the header contradicts them, or the evidence is too weak to pick a vendor) — an honest unknown, not an accusation |
+| `ORIGIN_EXPOSED` | the edge is claimed only by a fixed label such as `server: cloudflare`, or by a certificate that does not cover the host, **and** the address is a raw origin — the CDN/WAF may be bypassable. With `--check-origin`, also a host whose site was fetched around its edge (`confirmed_by` is `direct-check`) |
+| `EDGE_UNVERIFIED` | there is evidence of an edge, but the IP can't be confirmed as the edge's (the vendor publishes no ranges, the header contradicts them, the CDN handled the request but something else, such as a cloud load balancer, answers at the address, or the evidence is too weak to pick a vendor) — an honest unknown, not an accusation |
 | `DIRECT` | no edge was recognised; the host is reached directly |
 | `UNKNOWN` | not enough to say (no address, an error, or interception) |
 
@@ -236,6 +237,9 @@ origin outside every edge range:
    "why": "SAN sibling resolves outside any known edge range and its reverse DNS is a raw hosting origin"}
 ]
 ```
+
+Hosts where no edge was recognised are skipped. So is a sibling that only shares the
+host's own address, unless that address sits beside one of the edge's.
 
 Both require the same two-part evidence — outside every edge range **and** a raw
 hosting PTR — so a CDN's own BYOIP address (outside the published list but with no
@@ -522,6 +526,95 @@ the check is let in and reads `serves-site`. Run it from outside.
   because AWS WAF runs on both. `origin-unlocked` still fires.
 - Without `cryptography`, w4f cannot recognise a TLS-inspecting proxy by its
   certificate if its CA is not trusted on the machine. Install `w4f[full]`.
+
+## Request headers (`--header`)
+
+Use this on authorised tests when the programme's rules ask you to identify
+yourself. It is not a way past a WAF, and headers that could serve as one are
+refused.
+
+| Form | Use |
+|---|---|
+| `--header "Name: value"` | one header. Repeatable. Quote the whole header |
+| `--header @FILE` | one `Name: value` per line; blank lines and lines starting with `#` are ignored. Use it for anything secret: a value on the command line is visible in the process list, in shell history and often in CI logs |
+| `headers=` in Python | a mapping, or a list of `(name, value)` pairs, for `fingerprint_host()` |
+
+The headers go on every HTTP request w4f makes: the GET, `--verify`, `--ws`,
+`--grpc` and `--check-origin`. A `User-Agent` replaces w4f's own.
+
+A header that can't be used exits 2 before anything is sent (`ValueError` in
+Python). The message never shows the value. Refused are:
+
+- empty values, control characters, non-ASCII text, the same name twice, values over
+  1,024 characters, and more than 16 headers;
+- headers that w4f or the connection controls, such as `Host`, `Connection`,
+  `Content-Type` and `Accept`;
+- headers that change the response being measured, such as `Accept-*`, `Range`,
+  `If-*`, `Cache-Control`, and method or URL overrides;
+- headers that claim another source or a clearance, such as `Forwarded`,
+  `X-Forwarded-*`, `X-Real-IP`, `Via`, `Cookie`, and any name containing `bypass`.
+
+This list covers well-known headers and is not exhaustive. A product can give a
+meaning to any name, so choose one that only identifies you. `Authorization` is
+allowed.
+
+### After a redirect
+
+The headers go to the host you scanned, and after a redirect also to:
+
+- the same name with or without `www.`;
+- names below the scanned one, such as `shop.example.com` if you scanned
+  `example.com`.
+
+Every other host gets none of them, and w4f's own `User-Agent`. That includes names
+beside the scanned one: if you scanned `www.example.com`, then `api.example.com` gets
+nothing. Scan it by name instead.
+
+- **A redirected host must present a valid certificate.** Otherwise w4f still
+  fetches the page, without the headers. The scanned host itself receives them even
+  if its certificate is not valid.
+- **A redirect whose address contains a value is followed only on the scanned host.**
+  Otherwise w4f stops, reports the response it has and sets
+  `tls.http.redirect_stopped`. A short, common value such as `true` can match by
+  chance, so choose a distinctive one. A value that is part of the scanned name
+  doesn't count.
+- **Scanning a shared suffix is a gap.** Names below a suffix such as `github.io`
+  belong to other people. For the suffixes w4f knows, they get nothing. Its list is
+  short, so don't use `--header` when the target is a hosting platform's own domain.
+
+### What is hidden in the output
+
+Servers sometimes repeat a request in their answer. w4f reads and judges the answer
+as it came, so hiding a value changes no verdict. Only a
+[stopped redirect](#after-a-redirect) can. Before storing or showing text from the
+answer, it replaces these with `[redacted]`:
+
+- the whole value of each header;
+- for headers other than `User-Agent`, what follows the first space or colon, as in
+  `Bearer <token>`, and each `name=<value>` in it;
+- the password in `Basic` credentials, and the decoded `user:password`;
+- each of these in any letter case, or URL-encoded, HTML- or JSON-escaped, or base64.
+
+These stay visible:
+
+- **anything under 3 characters**;
+- **a value the server changed** in another way, for example by shortening, hashing or
+  reversing it, or by encoding every letter;
+- **one word of a longer value**, such as the word `Security` from a `User-Agent`.
+
+So check the output before you share it, as with any scan. The names of the headers
+are listed in `request_headers` if an HTTP request was made.
+
+### Before you use it
+
+- **Results may differ from an ordinary visitor's.** An edge can treat an identified
+  or unusual client differently, for example by blocking it or letting it through.
+- **With `--check-origin` the header goes to every address checked**, declared or
+  found in DNS. An outdated address may belong to someone else by now, who would then
+  receive it.
+- **Never put a secret that your origin checks for in it**, such as the header your
+  CDN adds to prove a request came through it. A closed origin would then answer, and
+  read `serves-site`.
 
 ## HTML report
 

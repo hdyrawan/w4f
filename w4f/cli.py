@@ -12,6 +12,7 @@ import time
 
 from w4f import __version__
 from w4f import origincheck as OC
+from w4f import request_headers as RH
 from w4f.banner import BANNER
 from w4f.report import (csv_doc, fmt_block, fmt_compact_block, fmt_rollup, html_doc, metrics_doc,
                         fmt_summary_table, md_doc, needs_detail_block,
@@ -401,8 +402,43 @@ def display_order(results: list[dict], mode: str) -> list[dict]:
     return sorted(results, key=lambda r: (_risk_rank(r), r["hostport"]))
 
 
+# An argument that is, or was meant as, a --header flag or a header itself. Ports,
+# URLs and IPv6 addresses also have a colon and are not headers.
+_MAYBE_HEADER_RE = re.compile(
+    r"-H|(?i:--?hea)|(?:--?[\w-]+=)?(?![A-Za-z]:[\\/])[A-Za-z][\w!#$%&'*+.^`|~-]*:"
+    r"(?!//|:|\d+(?:$|=|/))")
+
+
+class _Parser(argparse.ArgumentParser):
+    """argparse quotes what it could not parse, which may be part of a secret: an
+    unquoted ``--header X-Token: secret`` leaves ``secret`` over. So nothing is
+    quoted when any argument looks like a header or an attempt to give one."""
+
+    withhold = False
+
+    def parse_args(self, args=None, namespace=None):
+        args = sys.argv[1:] if args is None else list(args)
+        self.withhold = any(map(_MAYBE_HEADER_RE.match, map(str, args)))
+        try:
+            return super().parse_args(args, namespace)
+        finally:
+            self.withhold = False
+
+    def _get_option_tuples(self, option_string):
+        # --header has no abbreviations: --he meant --help before it existed
+        return [t for t in super()._get_option_tuples(option_string) if t[1] != "--header"]
+
+    def error(self, message):
+        if self.withhold:
+            print("error: the arguments could not be parsed. They are not shown, because "
+                  "they may hold part of a header. The form is --header 'Name: value', "
+                  "with the quotes", file=sys.stderr)
+            raise SystemExit(2)
+        super().error(message)
+
+
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(
+    ap = _Parser(
         prog="w4f",
         description="Passive TLS/CDN/WAF/edge fingerprinting of API endpoints "
                     "(DNS + one SNI TLS handshake + one GET; no attack payloads).",
@@ -440,7 +476,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="OPT-IN passive origin discovery: resolve same-domain "
                          "certificate SAN siblings via DNS and flag any that "
                          "resolve to a raw origin (PTR) outside the edge range "
-                         "— a WAF-bypass lead. DNS only; the SAN hosts are "
+                         "— a WAF-bypass lead. Hosts with no recognised edge are "
+                         "skipped. DNS only; the SAN hosts are "
                          "never fetched unless --check-origin is set.")
     ap.add_argument("--check-origin", action="store_true",
                     help="OPT-IN active check: does an origin serve this site "
@@ -462,6 +499,14 @@ def build_parser() -> argparse.ArgumentParser:
                     help="file of known origins, one 'HOST[:PORT] ADDR[:PORT]' per "
                          "line, # comments ignored. Keeps origin addresses out of "
                          "the command line and CI logs")
+    ap.add_argument("--header", action="append", metavar="'NAME: VALUE'|@FILE",
+                    help="add a header to every HTTP request, to identify yourself "
+                         "when a testing programme asks for it. Repeatable. "
+                         "User-Agent replaces w4f's own. @FILE reads one header per "
+                         "line (# comments ignored) and keeps the value out of the "
+                         "process list and CI logs. After a redirect only the same host, its "
+                         "www form and its subdomains receive it. A value that a "
+                         "server repeats is hidden in the output if it is recognised")
     ap.add_argument("--path", default="/", help="HTTP path to GET (default /)")
     ap.add_argument("--timeout", type=float, default=8.0,
                     help="connect/TLS/HTTP timeout per host (default 8s)")
@@ -645,8 +690,10 @@ def _known_origins(args) -> dict[OC.KnownOrigin, str]:
     return label
 
 
-def _check_origins(results: list[dict], declared, args, throttle: Throttle) -> None:
-    """Run the origin check over finished results, paced like the probes."""
+def _check_origins(results: list[dict], declared, args, throttle: Throttle,
+                   extra: dict) -> None:
+    """Run the origin check over finished results, paced like the probes. ``extra``
+    carries the request headers, if any."""
     from w4f import exposure, scanner
 
     # The throttle knows a target as it was typed; fetch() is given its wire name.
@@ -658,7 +705,7 @@ def _check_origins(results: list[dict], declared, args, throttle: Throttle) -> N
             time.sleep(d)
 
     def fetch(host, *a, **kw) -> dict:
-        out = scanner.fetch_at(host, *a, **kw)
+        out = scanner.fetch_at(host, *a, **kw, **extra)
         if out.get("status_code") in (429, 503):
             throttle.bump(typed.get(host, host))
         return out
@@ -666,7 +713,8 @@ def _check_origins(results: list[dict], declared, args, throttle: Throttle) -> N
     OC.run(results, declared, fetch=fetch,
            resolve=lambda name: scanner.resolve(name, per_family=True),
            egress_control=scanner.egress_ignores_destination, path=args.path,
-           timeout=args.timeout, max_workers=args.workers, pace=pace)
+           timeout=args.timeout, max_workers=args.workers, pace=pace,
+           clean=extra["headers"].clean if extra else None)
     exposure.annotate(results)          # a promoted host no longer protects its siblings
 
 
@@ -685,6 +733,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.delay < 0:
         ap.error("--delay must be >= 0")
     try:
+        extra = {"headers": RH.parse_arguments(args.header)} if args.header else {}
         known_origins = _known_origins(args)
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
@@ -818,7 +867,7 @@ def main(argv: list[str] | None = None) -> int:
             time.sleep(d)
         r = probe_one(h, args.path, args.timeout, not args.no_http,
                       args.verify, args.ws, args.grpc,
-                      **({"dns_failures": True} if args.check_origin else {}))
+                      **({"dns_failures": True} if args.check_origin else {}), **extra)
         code = _http_status_code(r)
         if code in (429, 503):
             throttle.bump(h)
@@ -856,7 +905,7 @@ def main(argv: list[str] | None = None) -> int:
         exposure.find_origin_candidates(results, scanner.resolve,
                                         max_workers=args.workers)
     if args.check_origin:
-        _check_origins(results, known_origins, args, throttle)
+        _check_origins(results, known_origins, args, throttle, extra)
 
     if not args.quiet:
         shown = display_order(results, args.sort)

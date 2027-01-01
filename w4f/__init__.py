@@ -2,14 +2,15 @@
 
 Public API:
     fingerprint_host(host, port=443, timeout=8, verify=False, path="/",
-                     no_http=False, ws_path=None, grpc=False, **kwargs)
+                     no_http=False, ws_path=None, grpc=False, headers=None,
+                     **kwargs)
         Fingerprint one host and return the same dict structure the CLI's
         ``--json`` output produces for a single host.
 """
 
 from __future__ import annotations
 
-__version__ = "0.38.1"
+__version__ = "0.39.0"
 
 __all__ = ["fingerprint_host"]
 
@@ -17,7 +18,7 @@ __all__ = ["fingerprint_host"]
 def fingerprint_host(host: str, port: int = 443, timeout: float = 8.0,
                      verify: bool = False, path: str = "/",
                      no_http: bool = False, ws_path: str | None = None,
-                     grpc: bool = False, **kwargs) -> dict:
+                     grpc: bool = False, headers=None, **kwargs) -> dict:
     """Fingerprint a single host without going through the CLI.
 
     Runs the same probe the CLI runs (DNS, one SNI TLS handshake, one GET,
@@ -27,6 +28,11 @@ def fingerprint_host(host: str, port: int = 443, timeout: float = 8.0,
     ``categories`` naming the signal kinds behind it), ``block`` (when
     ``verify=True`` finds a WAF block page), and ``error`` (never raises for
     scan failures — a bad host is a field, not an exception).
+
+    ``headers`` (a mapping or a list of ``(name, value)`` pairs) go on every HTTP
+    request, to identify an authorised tester. The result lists their names in
+    ``request_headers``. A value that a server echoes is hidden where recognised.
+    A header that may not be set raises ``ValueError`` before anything is sent.
 
     Extra keyword arguments are accepted for forward compatibility and
     ignored. Callers can pass a ``host`` already containing ``:port``
@@ -44,4 +50,4 @@ def fingerprint_host(host: str, port: int = 443, timeout: float = 8.0,
     hostport = f"[{bare}]:{use_port}" if ":" in bare else f"{bare}:{use_port}"
     # probe_one(hostport, path, timeout, do_http, verify, ws_path, grpc)
     return probe_one(hostport, path, timeout, not no_http, verify,
-                     ws_path, grpc)
+                     ws_path, grpc, **({} if headers is None else {"headers": headers}))

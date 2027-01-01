@@ -197,7 +197,7 @@ With the [GitHub Action](../README.md#continuous-integration) the steps are:
         run: |
           umask 077
           printf '%s\n' "$W4F_ORIGINS" > "$RUNNER_TEMP/origins.txt"
-      - uses: hdyrawan/w4f@v0.38.1
+      - uses: hdyrawan/w4f@v0.39.0
         with:
           target: www.example.com
           fail-on: origin-unlocked,origin-confirmed
@@ -226,6 +226,36 @@ compared with the edge over IPv6.
 
 [limits]: output.md#limits
 
+## Identify yourself to a testing programme
+
+If the programme's rules ask for a header or a `User-Agent` on every request, add it
+with `--header`. Scan only what the programme puts in scope:
+
+```bash
+w4f --target-file scope.txt --header "X-Researcher: your-handle" --quiet --json out.json
+```
+
+If the value is secret, put it in a file. In a GitHub Actions job this is the only
+form that works: the action splits `args` at every space, even inside quotes, and
+prints them in the log.
+
+```yaml
+      - name: Write the header file
+        env:
+          W4F_HEADER: ${{ secrets.W4F_HEADER }}     # X-Researcher: your-token
+        run: |
+          umask 077
+          printf '%s\n' "$W4F_HEADER" > "$RUNNER_TEMP/header.txt"
+      - uses: hdyrawan/w4f@v0.39.0
+        with:
+          target-file: scope.txt
+          args: --header @${{ runner.temp }}/header.txt
+```
+
+An empty file, for example from a missing secret, exits 2 before anything is sent.
+See [request headers](output.md#request-headers---header) for what is refused and
+which redirects receive the header.
+
 ## Watch for protection regressions (continuous monitoring)
 
 Scan on a schedule, keep the last run, and alert when a host's protection drops
@@ -235,8 +265,14 @@ regression:
 
 ```bash
 w4f --target-file scope.txt --quiet --json new.json --baseline last.json || notify "w4f: protection regressed"
-mv new.json last.json
+# keep the last good record of a host that errored this time
+jq -s '(.[0] | map({(.hostport): .}) | add // {}) as $old
+  | .[1] | map(if .error and $old[.hostport] then $old[.hostport] else . end)' \
+  last.json new.json > merged.json && mv merged.json last.json
 ```
+
+Don't simply replace `last.json` with the new file. If a host times out while its WAF
+is being removed, the next run would have nothing to compare with.
 
 Emit metrics for a dashboard at the same time, then alert on the Prometheus side:
 

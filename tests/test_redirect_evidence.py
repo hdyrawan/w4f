@@ -19,7 +19,7 @@ def host(split=None, status="HTTP/1.1 200 OK", ips=(RAW,), ptr=(PTR,), **extra):
     r = {"host": "example.com", "port": 443, "ips": list(ips), "ptr": list(ptr),
          "ptr_by_ip": {ip: list(ptr) for ip in ips}, "cname": [], "error": None,
          "tls": {"http": {"status": status, "set-cookie-list": [],
-                          "headers": {"server": "cloudflare", "cf-ray": "abc-FRA"}}}, **extra}
+                          "headers": {"server": "cloudflare"}}}, **extra}
     if split:
         r["evidence_split"] = split
     r["verdict"] = fingerprint(r)
@@ -119,7 +119,7 @@ def probe(monkeypatch, target, final, status="HTTP/1.1 200 OK", title=""):
         "ips": [RAW], "ptr": [PTR], "ptr_by_ip": {RAW: [PTR]}, "cname": []})
     monkeypatch.setattr(scanner, "tls_probe", lambda *a, **k: {
         "tls_version": "TLSv1.3", "cert": None, "mtls": False, "http": {
-            "status": status, "headers": {"server": "cloudflare", "cf-ray": "a-FRA"},
+            "status": status, "headers": {"server": "cloudflare"},
             "set-cookie-list": [], "redirects": [f"https://{final}/"], "final_host": final,
             "title": title, "head_text": title, "body_text": "served by cloudflare"}})
     return scanner.probe_one(target, "/", 1.0, True)

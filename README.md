@@ -102,6 +102,20 @@ w4f --list-signatures | grep -i cloudflare   # does it detect my stack?
 w4f --list-signatures json                   # machine-readable coverage table
 ```
 
+Some bug bounty and testing programmes ask for a header that identifies you on
+every request. `--header` adds it, and `@FILE` keeps the value off the command line:
+
+```bash
+w4f --target www.example.com --header "X-Researcher: your-handle"
+w4f --target www.example.com --header "User-Agent: example-scan/1.0 (you@example.org)"
+w4f --target www.example.com --header @headers.txt     # one header per line
+```
+
+It is for identification only: well-known headers that would change the answer or
+claim another source are refused. If a server repeats the value, w4f hides it in the
+output when it recognises it. The [output reference][header] says what is hidden,
+what isn't, and which redirects receive the header.
+
 `--list-signatures` prints the full [detection table][coverage] — every product,
 its role (edge / add-on / origin) and the signals that carry it — so you can
 check whether your CDN or WAF is covered without running a scan or reading source.
@@ -129,7 +143,7 @@ From Python:
 ```python
 from w4f import fingerprint_host
 
-result = fingerprint_host("api.example.com")
+result = fingerprint_host("api.example.com")     # headers={"X-Researcher": "your-handle"}
 att = result["attribution"]
 print(att["state"], att["vendor"], att["score"], att["basis"])
 # ATTRIBUTED cloudflare 82 ['netblock', 'cert', 'cname', 'headers']
@@ -176,7 +190,7 @@ certificate's own SAN list):
 | Exposure | Meaning |
 |---|---|
 | `PROTECTED` | the address is inside the detected edge's published range, **or** the edge returned its own block page (passive, or provoked by `--verify`) — proof it is inline |
-| `ORIGIN_EXPOSED` | the edge is claimed only by a spoofable header, but the address is a raw origin — the CDN/WAF may be bypassable |
+| `ORIGIN_EXPOSED` | the edge is claimed only by a label any server can send, but the address is a raw origin — the CDN/WAF may be bypassable |
 | `EDGE_UNVERIFIED` | an edge was named but the address can't be confirmed as its own; an honest unknown, not an accusation |
 | `DIRECT` | no edge recognised; the host answers directly |
 
@@ -192,8 +206,8 @@ legacy.example.com:443 unknown       DIRECT  INCONSISTENT
 
 api.example.com:443
   EDGE      cloudflare    LOW 7
-  EXPOSURE  ORIGIN EXPOSED — cloudflare is claimed only by a spoofable header,
-            but the address is a raw origin — the edge may be bypassable
+  EXPOSURE  ORIGIN EXPOSED — cloudflare is claimed only by a label any server can
+            send, but the address is a raw origin — the edge may be bypassable
             INCONSISTENT — a sibling is protected: www.example.com
 ```
 
@@ -217,7 +231,8 @@ www.example.com:443   cloudflare   PROTECTED   ORIGIN-CAND 1
 
 Only SAN names that share the target's own registrable domain are ever resolved
 (by a curated heuristic, so a shared CDN certificate's other customers are never
-touched). It is a lead to confirm, not a found origin.
+touched). It is a lead to confirm, not a found origin. Hosts where
+no edge was recognised are skipped, as there is nothing to bypass.
 
 ### Checking that your origin refuses direct requests (`--check-origin`)
 
@@ -291,7 +306,7 @@ w4f is built to run unattended. The GitHub Action wraps a scan, writes SARIF for
 code scanning, and gates the job on findings:
 
 ```yaml
-- uses: hdyrawan/w4f@v0.38.1          # or @main
+- uses: hdyrawan/w4f@v0.39.0          # or @main
   id: w4f
   with:
     target: |
@@ -372,6 +387,7 @@ The tests run offline against a local TLS server.
 [MIT](https://github.com/hdyrawan/w4f/blob/main/LICENSE)
 
 [output]: https://github.com/hdyrawan/w4f/blob/main/docs/output.md
+[header]: https://github.com/hdyrawan/w4f/blob/main/docs/output.md#request-headers---header
 [origin-check]: https://github.com/hdyrawan/w4f/blob/main/docs/output.md#origin-check---check-origin
 [recipes]: https://github.com/hdyrawan/w4f/blob/main/docs/recipes.md
 [coverage]: https://github.com/hdyrawan/w4f/blob/main/docs/coverage.md

@@ -438,6 +438,9 @@ def _full_block(r: dict) -> str:
             lines.append(_row("  chain", _wrap(chain, _YELLOW)))
             lines.append(_row("  final", f"{http.get('final_host') or '-'}"
                                          f"  (headers above are from here)"))
+        if http.get("redirect_stopped"):
+            lines.append(_row("  note", _wrap(
+                f"last redirect not followed: {http['redirect_stopped']}", _YELLOW)))
         if r.get("evidence_split"):
             sp = r["evidence_split"]
             lines.append(_row("  note", _wrap(
@@ -561,6 +564,8 @@ def _flag_tokens(r: dict) -> list[tuple[str, str]]:
         out.append(("ORIGIN-UNPROVEN", _YELLOW))
     if r.get("evidence_split"):
         out.append(("SPLIT-EVIDENCE", _YELLOW))
+    if http.get("redirect_stopped"):
+        out.append(("REDIRECT-STOPPED", _YELLOW))
     if http.get("redirects"):
         final = (http.get("final_host") or "").strip()
         out.append((f"->{final}" if final else "->redirect", _YELLOW))
@@ -1222,6 +1227,9 @@ def _fmt_md_block(r: dict) -> str:
     if _confirmed_exposure(r):
         lines.append(f"- **Exposure**: ORIGIN EXPOSED — {_md(r['exposure'].get('reason', ''))}")
     checks = _origin_checks(r)
+    stopped = ((r.get("tls") or {}).get("http") or {}).get("redirect_stopped")
+    if stopped:
+        lines.append(f"- **Redirect not followed**: {_md(stopped)}")
     if checks:
         lines.append("- **Origin check** (--check-origin):")
         lines += [f"  - {_md(_check_where(c))} — **{_md(c.get('state'))}** "
@@ -2051,6 +2059,8 @@ def _finding_tags(r: dict) -> str:
         out.append('<span class="tag warn">UNVERIFIED-PIN</span>')
     if _attribution(r).get("header_mismatch"):
         out.append('<span class="tag warn">CDN-UNVERIFIED</span>')
+    if ((r.get("tls") or {}).get("http") or {}).get("redirect_stopped"):
+        out.append('<span class="tag warn">REDIRECT-STOPPED</span>')
     if r.get("error"):
         out.append('<span class="tag warn">ERROR</span>')
     return "".join(out)

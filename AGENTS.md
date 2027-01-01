@@ -255,6 +255,18 @@ formula prefixes in `--csv`. Redirects to private/loopback/link-local IP
 literals are refused unless the original target was itself internal. Keep
 new output paths going through these.
 
+`--header` values may be secrets, and a server may echo them. Match, attribute and
+judge the response exactly as received, or the flag changes verdicts. Filter with
+`RequestHeaders.clean()` only what is stored or shown, before it is cut short, and
+never put unfiltered remote text into the result, not even for a moment: an exception
+would leave it there. A new request takes its `User-Agent` and extra headers from
+`request_headers.request_lines()`. A redirected host gets them only if
+`request_headers.may_receive()` allows it and its certificate verified; do not widen
+that to names beside the scanned one. A redirect elsewhere that carries a value is
+not followed and sets `redirect_stopped`. `--header` exists to identify an authorised
+tester. Do not let it set anything that could get a request past a WAF, and do not
+document it as if it could.
+
 ## Known traps (kept for the next reader)
 
 1. **`getaddrinfo` canonical-name fallback** must use `info[3]` (canonname),
@@ -463,6 +475,12 @@ new output paths going through these.
     HTTP evidence with an address must check `_http_from_elsewhere()` first, and
     `_split_related` must not let a redirect target's `server` header name the edge.
     `--verify` follows no redirects, so its page does belong to the scanned host.
+
+17. **A CDN's per-request headers show the CDN was NOT bypassed.** `cf-ray` or
+    `x-vercel-id` on a cloud-hosting address once read `ORIGIN_EXPOSED`. The live
+    cases were chains: a cloud load balancer passing requests to the CDN. A direct hit
+    on an origin does not carry them. Only a fixed label (`server:`, `x-powered-by:`) or a
+    certificate for another host, on a raw origin, supports the claim (`_handled_by()` in `exposure.py`).
 
 ## Verification
 

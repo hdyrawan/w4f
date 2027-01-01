@@ -577,7 +577,7 @@ def _is_cloud_edge(match: dict) -> bool:
             and not ATT._is_addon(match))
 
 
-def _matches(response: dict, ptrs=()) -> list[dict]:
+def _matches(response: dict, ptrs=(), clean=None) -> list[dict]:
     """Signatures in one direct response.
 
     The certificate is left out: an edge's own origin CA issues certificates for
@@ -586,13 +586,13 @@ def _matches(response: dict, ptrs=()) -> list[dict]:
         "ips": [str(_reached_ip(response["address"]))], "ptr": list(ptrs or ()),
         "tls": {"http": {k: response.get(k) or d for k, d in (
             ("status", ""), ("headers", {}), ("set-cookie-list", []))}},
-    })
+    }, clean)
 
 
-def _other_party(observation: dict, ptrs, edges) -> tuple[str | None, list[str]]:
+def _other_party(observation: dict, ptrs, edges, clean=None) -> tuple[str | None, list[str]]:
     """(evidence that the attributed edge answered, other cloud edges seen)."""
     others = []
-    for m in _matches(observation, ptrs):
+    for m in _matches(observation, ptrs, clean):
         vendor = m["vendor"]
         if vendor in _ORIGIN_SIDE and vendor not in edges:
             continue
@@ -656,9 +656,14 @@ _BASIS_TEXT = {
 }
 
 
+def _status(response: dict, clean) -> str:
+    text = sanitize_text(response.get("status") or "")
+    return (clean(text, "status") if clean else text)[:120]
+
+
 def judge(host: str, reference: dict | None, observation: dict, *, source: str,
           edges=(), ptrs=(), port: int = 443, is_reference: bool = False,
-          foreign=()) -> dict:
+          foreign=(), clean=None) -> dict:
     """What one direct response proves. Pure.
 
     ``reference`` and ``observation`` are ``scanner.fetch_at`` results.
@@ -667,11 +672,12 @@ def judge(host: str, reference: dict | None, observation: dict, *, source: str,
     after a redirect, so they can answer but not be bypassed.
     Returns ``state``, ``reason`` and ``evidence``, plus
     ``status``, ``refusal_basis``, ``identity`` and ``content`` where they apply.
+    ``clean`` filters remote text that is recorded, never what is judged.
     The egress control is the caller's job (see :func:`discount_for_egress`).
     """
     out: dict = {"state": UNPROVEN, "reason": "", "evidence": []}
     if observation.get("status"):
-        out["status"] = sanitize_text(observation["status"])[:120]
+        out["status"] = _status(observation, clean)
 
     def verdict(state: str, reason: str, *evidence: str) -> dict:
         out["state"], out["reason"] = state, reason
@@ -700,7 +706,7 @@ def judge(host: str, reference: dict | None, observation: dict, *, source: str,
 
     if _intercepted(observation):
         return verdict(UNPROVEN, "a middlebox on the scanner's path answered for this address")
-    edge_evidence, others = _other_party(observation, ptrs, [*edges, *foreign])
+    edge_evidence, others = _other_party(observation, ptrs, [*edges, *foreign], clean)
     if edge_evidence:
         return verdict(EDGE, "the edge itself answered here, so this is not a bypass",
                        edge_evidence)
@@ -817,7 +823,7 @@ class _EgressControl:
 
 
 def _check_host(result: dict, declared, *, fetch, resolve, egress: _EgressControl,
-                path: str, timeout: float, pace) -> None:
+                path: str, timeout: float, pace, clean=None) -> None:
     target, port = str(result.get("host") or ""), result.get("port") or 443
     host = wire_host(target)
     try:
@@ -844,7 +850,7 @@ def _check_host(result: dict, declared, *, fetch, resolve, egress: _EgressContro
             ref_addr = _reference_address(result, entries)
             reference = get(ref_addr, port)
             problem = reference_problem(reference)
-            status = sanitize_text(reference.get("status") or "")[:120]
+            status = _status(reference, clean)
         except Exception as e:
             # Left as None, which judge() reads as "no usable reference".
             reference, status = None, ""
@@ -874,7 +880,7 @@ def _check_host(result: dict, declared, *, fetch, resolve, egress: _EgressContro
                     observation = reference if same else get(*key)
                     found = judge(host, reference, observation, source=entry["source"],
                                   edges=edges, ptrs=ptrs, port=port,
-                                  is_reference=same, foreign=foreign)
+                                  is_reference=same, foreign=foreign, clean=clean)
                     if found["state"] in (SERVES_SITE, REFUSED):
                         why = egress.problem(host, entry["port"], _version(entry["address"]))
                         if why:
@@ -890,13 +896,14 @@ def _check_host(result: dict, declared, *, fetch, resolve, egress: _EgressContro
 
 
 def run(results: list[dict], declared, *, fetch, resolve, egress_control, path: str = "/",
-        timeout: float = 8.0, max_workers: int = 8, pace=None) -> None:
+        timeout: float = 8.0, max_workers: int = 8, pace=None, clean=None) -> None:
     """Check every host's origins and record the outcome in ``result["exposure"]``.
 
     ``fetch`` is ``scanner.fetch_at``, ``resolve`` is ``scanner.resolve`` and
     ``egress_control`` is ``scanner.egress_ignores_destination``. ``pace(host)``,
     if given, is called before each request and may sleep. Hosts run in parallel;
     the addresses of one host do not. A host with nothing to check is untouched.
+    ``clean(text, key)`` filters remote text before it is recorded.
     """
     if not results:
         return
@@ -904,7 +911,7 @@ def run(results: list[dict], declared, *, fetch, resolve, egress_control, path: 
     with _cf.ThreadPoolExecutor(max_workers=max(1, min(max_workers, len(results)))) as ex:
         list(ex.map(lambda r: _check_host(r, declared, fetch=fetch, resolve=resolve,
                                           egress=egress, path=path, timeout=timeout,
-                                          pace=pace), results))
+                                          pace=pace, clean=clean), results))
 
 
 __all__ = [

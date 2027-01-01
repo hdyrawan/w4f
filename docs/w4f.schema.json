@@ -19,6 +19,11 @@
           "description": "Present only on an errored host. A stable machine-readable class (dns-nxdomain, conn-refused, tls-handshake, …). NOT enum-constrained here: the taxonomy has fallbacks and grows, and pinning an incomplete list would reject valid output.",
           "type": "string"
         },
+        "request_headers": {
+          "description": "Names of the headers added with --header. When a value would have gone to another host, tls.http.redirect_stopped says why the redirect was not followed. Present only when it was used and an HTTP request was made. Values are not listed.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
         "cert_health": {
           "description": "Present only when a certificate was read; absent otherwise.",
           "type": "string",
