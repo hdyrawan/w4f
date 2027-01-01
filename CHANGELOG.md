@@ -5,7 +5,7 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
-## [0.37.0] — unreleased
+## [0.37.0] — 2027-01-01
 
 Hardening + correctness bundle: a ReDoS class and a Trojan-Source fix,
 raw-wire-parser and attribution-engine robustness (systematic fuzzing),

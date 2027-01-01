@@ -67,7 +67,7 @@ runs:
         # input, `uses: hdyrawan/w4f@vX.Y.Z` installs w4f ==X.Y.Z, not whatever
         # is latest on PyPI. Kept in step with __version__ by
         # tests/test_readme_consistency.py. Override `version` to track another.
-        W4F_PINNED: "==0.36.0"
+        W4F_PINNED: "==0.37.0"
       run: |
         set -euo pipefail
         # Build the pip spec from env (inputs are bound via env:, never templated
