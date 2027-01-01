@@ -470,6 +470,9 @@ www.example.com:443
 
 ### Limits
 
+[How this check is tested](accuracy.md#how---check-origin-is-tested) says which
+servers and refusals have been tried.
+
 **An open origin can look closed:**
 
 - An allowlist that admits all of a CDN's address ranges keeps w4f out but lets in

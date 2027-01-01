@@ -38,7 +38,8 @@ def test_action_pin_matches_current_version():
     # Every copy-paste Action example (README and the runnable example workflow)
     # must pin the current release, not a stale one. Bump each in the same commit
     # as __version__ (the release flow does).
-    sources = {"README.md": README, EXAMPLE_WORKFLOW.name: EXAMPLE_WORKFLOW.read_text()}
+    sources = {"README.md": README, EXAMPLE_WORKFLOW.name: EXAMPLE_WORKFLOW.read_text(),
+               "docs/recipes.md": (ROOT / "docs" / "recipes.md").read_text()}
     seen_any = False
     for where, text in sources.items():
         pins = re.findall(r"hdyrawan/w4f@v([0-9]+\.[0-9]+\.[0-9]+)", text)

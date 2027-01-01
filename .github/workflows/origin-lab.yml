@@ -1,0 +1,138 @@
+# --check-origin against real web servers in containers. Separate from the pytest
+# jobs in ci.yml, which need no Docker.
+name: Origin lab
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lab:
+    name: nginx, Apache, Caddy, HAProxy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run the lab
+        run: python3 scripts/origin_lab/lab.py run
+
+  # A shortened form of the recipe in docs/recipes.md, through the action.
+  recipe:
+    name: recipe through the action
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SITE: www.shop.test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Start the lab servers
+        run: python3 scripts/origin_lab/lab.py up --state "$RUNNER_TEMP/lab.json"
+
+      # dnspython asks the resolver and never reads /etc/hosts itself. It works here
+      # because systemd-resolved, the runner's resolver, answers from that file.
+      - name: Give the site a name, and check that dnspython finds it
+        run: |
+          edge="$(python3 scripts/origin_lab/lab.py address --state "$RUNNER_TEMP/lab.json")"
+          echo "$edge $SITE" | sudo tee -a /etc/hosts >/dev/null
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q dnspython==2.9.2
+          "$RUNNER_TEMP/venv/bin/python" - "$SITE" "$edge" <<'PY'
+          import sys
+          import dns.resolver
+          site, want = sys.argv[1:]
+          try:
+              got = [str(a) for a in dns.resolver.resolve(site, "A")]
+          except Exception as e:
+              got = f"{type(e).__name__}: {e}"
+          if got != [want]:
+              sys.exit(f"::error::the runner's resolver does not answer for {site} from "
+                       f"/etc/hosts (wanted {want}, got {got}), so the cases below cannot "
+                       "run. This is a problem with the runner, not with w4f.")
+          PY
+
+      - name: Write the origins files
+        run: |
+          umask 077
+          for group in closed open; do
+            W4F_ORIGINS="$(python3 scripts/origin_lab/lab.py origins \
+              --state "$RUNNER_TEMP/lab.json" "$group")"
+            printf '%s\n' "$W4F_ORIGINS" > "$RUNNER_TEMP/$group.txt"
+          done
+
+      - name: Closed origins
+        id: closed
+        uses: ./
+        with:
+          version: "@ file://${{ github.workspace }}"   # this checkout, not PyPI
+          target: ${{ env.SITE }}
+          fail-on: origin-unlocked
+          sarif-file: ${{ runner.temp }}/closed.sarif
+          args: --check-origin --known-origins ${{ runner.temp }}/closed.txt --quiet
+
+      - name: Closed origins pass
+        env:
+          CODE: ${{ steps.closed.outputs.exit-code }}
+        run: |
+          pipx runpip w4f freeze | grep -F "w4f @ file://$GITHUB_WORKSPACE" \
+            || { echo "::error::the action did not install this checkout"; exit 1; }
+          [ "$CODE" = 0 ] || { echo "::error::exit-code is '$CODE', wanted 0"; exit 1; }
+          jq -e '[.runs[].results[].ruleId] as $ids | ($ids | length) > 0
+            and all($ids[]; . != "w4f/origin-confirmed" and . != "w4f/origin-unproven")' \
+            "$RUNNER_TEMP/closed.sarif"
+          # and the origins were really reached: a dead network would pass the gate too
+          jq -e '[.runs[].results[].properties.origin_checks[]?.state]
+            | (map(select(. == "refused")) | length) > 10' "$RUNNER_TEMP/closed.sarif"
+
+      - name: Open origins, soft-fail
+        id: soft
+        uses: ./
+        with:
+          version: "@ file://${{ github.workspace }}"
+          target: ${{ env.SITE }}
+          fail-on: origin-unlocked
+          sarif-file: ${{ runner.temp }}/open.sarif
+          args: --check-origin --known-origins ${{ runner.temp }}/open.txt --quiet
+          soft-fail: "true"
+
+      - name: Open origins are reported
+        env:
+          CODE: ${{ steps.soft.outputs.exit-code }}
+        run: |
+          [ "$CODE" = 4 ] || { echo "::error::exit-code is '$CODE', wanted 4"; exit 1; }
+          jq -e 'any(.runs[].results[];
+            .ruleId == "w4f/origin-confirmed" and .level == "error")' "$RUNNER_TEMP/open.sarif"
+
+      - name: Open origins, without soft-fail
+        id: hard
+        continue-on-error: true
+        uses: ./
+        with:
+          version: "@ file://${{ github.workspace }}"
+          target: ${{ env.SITE }}
+          fail-on: origin-unlocked
+          sarif-file: ${{ runner.temp }}/hard.sarif
+          args: --check-origin --known-origins ${{ runner.temp }}/open.txt --quiet
+
+      - name: Open origins fail the step
+        env:
+          OUTCOME: ${{ steps.hard.outcome }}
+          CODE: ${{ steps.hard.outputs.exit-code }}
+        run: |
+          [ "$OUTCOME" = failure ] && [ "$CODE" = 4 ] \
+            || { echo "::error::outcome '$OUTCOME', exit-code '$CODE'; wanted failure and 4"; exit 1; }
+
+      - name: Remove the lab
+        if: always()
+        run: |
+          [ ! -f "$RUNNER_TEMP/lab.json" ] \
+            || python3 scripts/origin_lab/lab.py down --state "$RUNNER_TEMP/lab.json"

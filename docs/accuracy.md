@@ -84,6 +84,29 @@ wrong.)
 You run it, against your own results, so the accuracy claim is something you can
 reproduce rather than take on trust.
 
+## How `--check-origin` is tested
+
+Every pull request runs w4f against real nginx, Apache, Caddy and HAProxy servers
+in containers ([`scripts/origin_lab/`](../scripts/origin_lab/)). It checks the
+state, the refusal basis and the exit codes of both gates for:
+
+- open origins, including a page that changes on every request;
+- client-certificate demands over TLS 1.3, and over TLS 1.2 with nginx;
+- 403 answers, connections closed without an answer, a rejected server name, and a
+  closed port;
+- a different site, and an address that answers as the edge.
+
+A second job runs a shortened form of the [CI recipe](recipes.md) through the
+GitHub Action.
+
+The lab shows that w4f reads these servers correctly. It does not show how it does
+on a live site:
+
+- **The edge is not a CDN.** It is an nginx that adds two Cloudflare-style response
+  headers. There is no caching, bot challenge or published address range.
+- **Not covered:** an origin behind a network allowlist or a firewall that drops
+  packets, IPv6 and public DNS.
+
 ## Known limits (read these before trusting a number)
 
 - **Shared infrastructure is genuinely ambiguous.** A host on a cloud range

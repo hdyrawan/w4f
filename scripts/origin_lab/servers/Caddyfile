@@ -1,0 +1,23 @@
+{
+	auto_https off
+	admin off
+}
+https://www.shop.test:8461 {
+	tls /crt/leaf.pem /crt/leaf.key
+	root * /www
+	file_server
+}
+https://www.shop.test:8462 {
+	tls /crt/leaf.pem /crt/leaf.key {
+		client_auth {
+			mode require_and_verify
+			trust_pool file /crt/ca.pem
+		}
+	}
+	root * /www
+	file_server
+}
+https://www.shop.test:8463 {
+	tls /crt/leaf.pem /crt/leaf.key
+	abort
+}

@@ -188,6 +188,28 @@ jobs:
             | [$h, .state, .reason] | @tsv' "$RUNNER_TEMP/checks.json"
 ```
 
+With the [GitHub Action](../README.md#continuous-integration) the steps are:
+
+```yaml
+      - name: Write the origins file
+        env:
+          W4F_ORIGINS: ${{ secrets.W4F_ORIGINS }}
+        run: |
+          umask 077
+          printf '%s\n' "$W4F_ORIGINS" > "$RUNNER_TEMP/origins.txt"
+      - uses: hdyrawan/w4f@v0.38.0
+        with:
+          target: www.example.com
+          fail-on: origin-unlocked,origin-confirmed
+          sarif-file: ${{ runner.temp }}/w4f.sarif
+          json-file: ${{ runner.temp }}/checks.json
+          args: --path /about --check-origin --known-origins ${{ runner.temp }}/origins.txt --quiet
+```
+
+The action's `exit-code` output has the values below. `--quiet` belongs in `args`
+here too. Keep the "Show what happened" step from the first version: it reads the
+same `checks.json`.
+
 | Exit code | Meaning |
 |---|---|
 | 0 | every declared origin refused or was unreachable, from this runner |

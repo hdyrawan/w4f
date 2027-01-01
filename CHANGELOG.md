@@ -5,6 +5,13 @@ fingerprinting. Versions are semver; a `v*` tag push triggers the
 trusted-publisher release to PyPI (a version-bump commit alone does not
 publish — see AGENTS.md).
 
+## [Unreleased]
+
+### Added
+- A container lab, `scripts/origin_lab/`, checks `--check-origin` against real
+  nginx, Apache, Caddy and HAProxy servers on every pull request.
+- The origin recipe in `docs/recipes.md` shows the GitHub Action route.
+
 ## [0.38.0] — 2027-01-01
 
 Adds an opt-in check that an origin refuses requests that skip its CDN or WAF.

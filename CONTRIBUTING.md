@@ -29,14 +29,23 @@ Each product is one small file under [`w4f/signatures/`](w4f/signatures/).
    python scripts/benchmark.py
    ```
 
+If you change `--check-origin`, also run it against real web servers. This needs
+Docker, takes under a minute once the images are pulled, and removes what it
+created:
+
+```bash
+python3 scripts/origin_lab/lab.py run
+```
+
 The [signature guide](docs/vendor-signatures.md) explains the schema, the
 confidence weights, and the detection methodology in full.
 
 ## Principles this project will not bend on
 
 - **Passive by default.** No attack payloads or active WAF-triggering in the
-  default path. The single `--verify` probe is the only exception, it is
-  opt-in, and it may not be weakened.
+  default path. `--verify` is the only check that sends an attack-shaped request.
+  It and the other active checks (`--check-origin`, `--ws`, `--grpc`) are opt-in,
+  and may not be weakened.
 - **No third-party enrichment.** Everything works offline against the target —
   no Shodan/ipinfo/whois lookups baked into the tool.
 - **No hard dependencies.** `cryptography` and `dnspython` are optional; the
